@@ -1,4 +1,5 @@
 import secrets
+from urllib.parse import urlparse
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
@@ -44,6 +45,22 @@ class PastorateSerializer(serializers.ModelSerializer):
         model = Pastorate
         fields = ("id", "name", "description", "departmentCount")
 
+def validate_photo_url(value):
+    if not value:
+        return value
+
+    parsed = urlparse(value)
+
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or value.startswith("data:")
+    ):
+        raise serializers.ValidationError(
+            "Photo must be a valid HTTP or HTTPS URL. Upload the image first."
+        )
+
+    return value
 
 class MemberSerializer(serializers.ModelSerializer):
     userId = serializers.IntegerField(source="user_id", read_only=True, allow_null=True)
@@ -52,7 +69,12 @@ class MemberSerializer(serializers.ModelSerializer):
     firstName = serializers.CharField(source="first_name")
     lastName = serializers.CharField(source="last_name")
     dateOfBirth = serializers.DateField(source="date_of_birth")
-    photoUrl = serializers.CharField(source="photo_url", required=False, allow_blank=True)
+    photoUrl = serializers.CharField(
+        source="photo_url",
+        required=False,
+        allow_blank=True,
+        validators=[validate_photo_url],
+    )
     membershipId = serializers.CharField(source="membership_id", required=False, allow_blank=True, allow_null=True)
     maritalStatus = serializers.CharField(source="marital_status", required=False, allow_blank=True)
     dateJoined = serializers.DateField(source="date_joined", required=False, allow_null=True)
@@ -117,7 +139,12 @@ class AdminAccountSerializer(serializers.ModelSerializer):
     password = serializers.CharField(source="user.password", write_only=True, required=False, min_length=8)
     role = serializers.ChoiceField(choices=AdminAccount.ROLE_CHOICES, required=False, default=AdminAccount.DEPARTMENT_ADMIN)
     mustSetPassword = serializers.BooleanField(source="must_set_password", read_only=True)
-    photoUrl = serializers.CharField(source="profile_photo_url", required=False, allow_blank=True)
+    photoUrl = serializers.CharField(
+        source="profile_photo_url",
+        required=False,
+        allow_blank=True,
+        validators=[validate_photo_url],
+    )
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
     lastLogin = serializers.DateTimeField(source="user.last_login", read_only=True)
     class Meta:

@@ -166,6 +166,7 @@ export default function MemberForm({
               firstName={formData.firstName}
               lastName={formData.lastName}
               value={formData.photoUrl}
+              photoType="member"
               onChange={(dataUrl) => update("photoUrl", dataUrl)}
             />
             <div className="grid grid-cols-2 gap-4">

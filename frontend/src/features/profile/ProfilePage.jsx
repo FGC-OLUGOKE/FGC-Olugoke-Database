@@ -128,6 +128,7 @@ export default function ProfilePage() {
             firstName={firstName}
             lastName={lastName}
             value={user.photoUrl || ""}
+            photoType="admin"
             onChange={handlePhotoChange}
             isLoading={isPhotoSaving}
           />

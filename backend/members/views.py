@@ -1,31 +1,49 @@
+import uuid
+import hashlib
+import logging
+import secrets
+
+from datetime import date, timedelta
+from PIL import Image, UnidentifiedImageError
+from supabase import create_client
+
 from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
-from rest_framework.views import APIView
-from datetime import date
-from datetime import timedelta
-import hashlib
-import logging
-import secrets
 from django.utils import timezone
 from django.core.mail import send_mail
 from django.contrib.auth.password_validation import validate_password
 from django.db.models import Count, Q
 from django.db import transaction
+
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework import permissions, status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
-from .models import ActivityLog, AdminAccount, Announcement, ApprovalRequest, AttendanceRecord, Category, ChurchEvent, Department, DepartmentReport, Member, Notification, Pastorate, PasswordResetToken
-from .serializers import ActivityLogSerializer, AdminAccountSerializer, AnnouncementSerializer, ApprovalRequestSerializer, AttendanceRecordSerializer, ChurchEventSerializer, DepartmentReportSerializer, DepartmentSerializer, MemberSerializer, NotificationSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer, PastorateSerializer
+
+from .models import (
+    ActivityLog, AdminAccount, Announcement, ApprovalRequest,
+    AttendanceRecord, Category, ChurchEvent, Department,
+    DepartmentReport, Member, Notification, Pastorate,
+    PasswordResetToken,
+)
+
+from .serializers import (
+    ActivityLogSerializer, AdminAccountSerializer,
+    AnnouncementSerializer, ApprovalRequestSerializer,
+    AttendanceRecordSerializer, ChurchEventSerializer,
+    DepartmentReportSerializer, DepartmentSerializer,
+    MemberSerializer, NotificationSerializer,
+    PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
+    PastorateSerializer,
+)
 
 logger = logging.getLogger(__name__)
-
 def account_for(user):
     try: return user.admin_account
     except AdminAccount.DoesNotExist: return None
@@ -923,6 +941,104 @@ def change_profile_photo(request):
     log_activity(request.user, "Admin profile picture changed")
     return Response(AdminAccountSerializer(account).data)
 
+@api_view(("POST",))
+@permission_classes((IsApplicationAdmin,))
+def upload_profile_photo(request):
+    uploaded_file = request.FILES.get("file")
+    photo_type = request.data.get("type")
+
+    if not uploaded_file:
+        return Response(
+            {"detail": "No image file was provided."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if photo_type not in ("member", "admin"):
+        return Response(
+            {"detail": "Invalid photo type."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if uploaded_file.size > 3 * 1024 * 1024:
+        return Response(
+            {"detail": "Image must not exceed 3 MB."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    allowed_formats = {
+        "JPEG": ("jpg", "image/jpeg"),
+        "PNG": ("png", "image/png"),
+        "WEBP": ("webp", "image/webp"),
+    }
+
+    try:
+        image = Image.open(uploaded_file)
+        image_format = image.format
+        image.verify()
+
+        if image_format not in allowed_formats:
+            raise ValueError("Unsupported image format.")
+
+    except (UnidentifiedImageError, OSError, ValueError):
+        return Response(
+            {"detail": "Please upload a valid JPEG, PNG, or WebP image."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    extension, content_type = allowed_formats[image_format]
+
+    uploaded_file.seek(0)
+    file_bytes = uploaded_file.read()
+
+    filename = f"{uuid.uuid4().hex}.{extension}"
+    storage_path = f"{photo_type}s/{filename}"
+
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
+        logger.error("Supabase Storage credentials are not configured.")
+        return Response(
+            {"detail": "Photo storage is not configured."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    if not settings.SUPABASE_BUCKET_NAME:
+        logger.error("Supabase Storage bucket name is not configured.")
+        return Response(
+            {"detail": "Photo storage bucket is not configured."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    try:
+        client = create_client(
+            settings.SUPABASE_URL,
+            settings.SUPABASE_SERVICE_ROLE_KEY,
+        )
+
+        bucket = client.storage.from_(settings.SUPABASE_BUCKET_NAME)
+
+        bucket.upload(
+            storage_path,
+            file_bytes,
+            {
+                "content-type": content_type,
+                "cache-control": "3600",
+                "upsert": "false",
+            },
+        )
+
+        photo_url = bucket.get_public_url(storage_path)
+
+        return Response(
+            {"photoUrl": photo_url},
+            status=status.HTTP_201_CREATED,
+        )
+
+    except Exception:
+        logger.exception("Supabase profile photo upload failed.")
+        return Response(
+            {"detail": "Unable to upload photo. Please try again."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+
 @api_view(("GET",))
 @permission_classes((IsApplicationAdmin,))
 def membership_growth(request):
@@ -1005,4 +1121,3 @@ class PasswordResetConfirmView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response({"detail": "Password has been reset."}, status=status.HTTP_200_OK)
-        

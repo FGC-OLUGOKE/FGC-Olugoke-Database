@@ -1,3 +1,4 @@
+
 from pathlib import Path
 import os
 from urllib.parse import quote
@@ -10,21 +11,29 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Load environment variables from .env file (in backend directory)
 env_path = Path(__file__).resolve().parent.parent / '.env'
 load_dotenv(env_path)
+
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-change-me")
 DEBUG = os.getenv("DEBUG", "True") == "True"
+
+
 def env_list(name, default=""):
-    return [value.strip() for value in os.getenv(name, default).split(",") if value.strip()]
+    return [
+        value.strip()
+        for value in os.getenv(name, default).split(",")
+        if value.strip()
+    ]
 
 
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,::1,testserver")
+ALLOWED_HOSTS = env_list(
+    "ALLOWED_HOSTS",
+    "localhost,127.0.0.1,::1,testserver"
+)
 
-# Vercel assigns a distinct hostname to each production/preview deployment.
-# It is made available to serverless functions as VERCEL_URL, without a scheme.
-# Adding that exact hostname keeps Django's host-header protection in place while
-# allowing requests made through the active Vercel deployment.
+# Vercel deployment hostname
 vercel_url = os.getenv("VERCEL_URL", "").strip()
 if vercel_url and vercel_url not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(vercel_url)
+
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -38,6 +47,8 @@ INSTALLED_APPS = [
     "corsheaders",
     "members",
 ]
+
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -48,7 +59,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+
 ROOT_URLCONF = "backend.urls"
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -64,10 +78,13 @@ TEMPLATES = [
         },
     },
 ]
+
 WSGI_APPLICATION = "backend.wsgi.application"
+
 
 # Database configuration
 supabase_password = quote(os.getenv("DB_PASSWORD", "").strip(), safe="")
+
 DATABASES = {
     "default": dj_database_url.config(
         default=(
@@ -82,12 +99,14 @@ DATABASES = {
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 
+# Supabase configuration
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 VERCEL = os.getenv("VERCEL", "false").lower() == "true"
 SUPABASE_BUCKET_NAME = os.getenv("SUPABASE_BUCKET_NAME", "")
 
 
+# Password validation
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
@@ -102,40 +121,71 @@ AUTH_PASSWORD_VALIDATORS = [
         "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
     },
 ]
+
+
+# Internationalization
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_L10N = True
 USE_TZ = True
+
+
+# Static files
 STATIC_URL = "/static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+
+# Frontend configuration
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    "http://localhost:5173"
+)
+
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
 )
+
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
 )
-CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "False") == "True"
+
+CORS_ALLOW_ALL_ORIGINS = (
+    os.getenv("CORS_ALLOW_ALL_ORIGINS", "False") == "True"
+)
+
+
+# Django REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework.authentication.TokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ),
-    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_PERMISSION_CLASSES": (
+        "rest_framework.permissions.IsAuthenticated",
+    ),
 }
 
-EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
-EMAIL_HOST = os.getenv("EMAIL_HOST", "")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() == "true"
-EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").lower() == "true"
-EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "20"))
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@fgc-olugoke.local")
-PASSWORD_RESET_URL = os.environ.get(
-    "PASSWORD_RESET_URL", "http://localhost:5173/reset-password"
+
+# Google Apps Script email configuration
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.console.EmailBackend"
+)
+
+EMAIL_APPS_SCRIPT_URL = os.getenv("EMAIL_APPS_SCRIPT_URL", "")
+EMAIL_APPS_SCRIPT_SECRET = os.getenv("EMAIL_APPS_SCRIPT_SECRET", "")
+
+DEFAULT_FROM_EMAIL = os.getenv(
+    "DEFAULT_FROM_EMAIL",
+    "FGC Olugoke <noreply@fgcolugoke.local>"
+)
+
+
+# Password reset configuration
+PASSWORD_RESET_URL = os.getenv(
+    "PASSWORD_RESET_URL",
+    "http://localhost:5173/reset-password"
 )

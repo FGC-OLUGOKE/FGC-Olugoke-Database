@@ -9,7 +9,7 @@ from django.db import transaction
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
-from .models import ActivityLog, AdminAccount, Announcement, ApprovalRequest, AttendanceRecord, ChurchEvent, Department, DepartmentReport, Member, Notification, Pastorate
+from .models import ActivityLog, AdminAccount, Announcement, ApprovalRequest, AttendanceRecord, ChurchEvent, Department, DepartmentReport, Member, Notification, Pastorate, AttendanceSession, AttendanceEntry, AttendanceGuest, AttendanceAuditLog
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -350,7 +350,161 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
     def get_total(self, obj):
         return obj.adults + obj.youth + obj.teenagers + obj.children
 
+class AttendanceMemberSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Member
+        fields = ("id", "first_name", "last_name", "membership_id", "category")
 
+
+class AttendanceEntrySerializer(serializers.ModelSerializer):
+    member = AttendanceMemberSerializer(read_only=True)
+    recorded_by_name = serializers.CharField(
+        source="recorded_by.get_full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = AttendanceEntry
+        fields = (
+            "id",
+            "member",
+            "status",
+            "recorded_by_name",
+            "created_at",
+            "updated_at",
+        )
+
+
+class AttendanceGuestSerializer(serializers.ModelSerializer):
+    recorded_by_name = serializers.CharField(
+        source="recorded_by.get_full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = AttendanceGuest
+        fields = (
+            "id",
+            "full_name",
+            "notes",
+            "recorded_by_name",
+            "created_at",
+        )
+        read_only_fields = ("created_at", "recorded_by_name")
+
+
+class AttendanceAuditLogSerializer(serializers.ModelSerializer):
+    performed_by_name = serializers.CharField(
+        source="performed_by.get_full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = AttendanceAuditLog
+        fields = (
+            "id",
+            "action",
+            "details",
+            "performed_by_name",
+            "created_at",
+        )
+
+class AttendanceSessionSerializer(serializers.ModelSerializer):
+    entries = AttendanceEntrySerializer(many=True, read_only=True)
+    guests = AttendanceGuestSerializer(many=True, read_only=True)
+    audit_logs = AttendanceAuditLogSerializer(many=True, read_only=True)
+
+    created_by_name = serializers.CharField(
+        source="created_by.get_full_name",
+        read_only=True,
+    )
+    submitted_by_name = serializers.CharField(
+        source="submitted_by.get_full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = AttendanceSession
+        fields = (
+            "id",
+            "date",
+            "service_type",
+            "stage",
+            "title",
+            "notes",
+            "status",
+            "entries",
+            "guests",
+            "audit_logs",
+            "created_by",
+            "created_by_name",
+            "submitted_by",
+            "submitted_by_name",
+            "created_at",
+            "updated_at",
+            "submitted_at",
+        )
+        read_only_fields = (
+            "status",
+            "created_by",
+            "submitted_by",
+            "created_at",
+            "updated_at",
+            "submitted_at",
+        )
+
+    def validate(self, attrs):
+        instance = getattr(self, "instance", None)
+
+        service_type = attrs.get(
+            "service_type",
+            instance.service_type if instance else None,
+        )
+        stage = attrs.get(
+            "stage",
+            instance.stage if instance else AttendanceSession.NO_STAGE,
+        )
+        title = attrs.get(
+            "title",
+            instance.title if instance else "",
+        )
+
+        title = (title or "").strip()
+
+        if service_type == AttendanceSession.SUNDAY:
+            if stage not in (
+                AttendanceSession.PRE_SERMON,
+                AttendanceSession.POST_SERMON,
+            ):
+                raise serializers.ValidationError({
+                    "stage": "Sunday attendance must be Pre-Sermon or Post-Sermon."
+                })
+
+            if title:
+                raise serializers.ValidationError({
+                    "title": "Sunday sessions cannot have a custom title."
+                })
+
+        elif stage != AttendanceSession.NO_STAGE:
+            raise serializers.ValidationError({
+                "stage": "Only Sunday services can have attendance stages."
+            })
+
+        if service_type == AttendanceSession.SPECIAL and not title:
+            raise serializers.ValidationError({
+                "title": "A special programme must have a title."
+            })
+
+        if service_type != AttendanceSession.SPECIAL and title:
+            raise serializers.ValidationError({
+                "title": "Only special programmes can have a custom title."
+            })
+
+        attrs["title"] = title
+
+        return attrs
+
+        
 class ChurchEventSerializer(serializers.ModelSerializer):
     department = serializers.SlugRelatedField(slug_field="name", queryset=Department.objects.all(), required=False, allow_null=True)
 

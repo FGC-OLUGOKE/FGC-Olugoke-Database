@@ -11,6 +11,8 @@ from .views import (
     DepartmentReportViewSet,
     DepartmentViewSet,
     MemberViewSet,
+    AttendanceSessionViewSet,
+    AttendanceRecordViewSet,
     NotificationViewSet,
     PastorateViewSet,
     PasswordResetConfirmView,
@@ -37,7 +39,7 @@ router.register("pastorates", PastorateViewSet, basename="pastorate")
 router.register("users", AdminAccountViewSet, basename="user")
 router.register("announcements", AnnouncementViewSet, basename="announcement")
 router.register("department-reports", DepartmentReportViewSet, basename="department-report")
-router.register("attendance", AttendanceRecordViewSet, basename="attendance")
+router.register("attendance/sessions", AttendanceSessionViewSet, basename="attendance-session")
 router.register("events", ChurchEventViewSet, basename="event")
 router.register("approval-requests", ApprovalRequestViewSet, basename="approval-request")
 router.register("notifications", NotificationViewSet, basename="notification")

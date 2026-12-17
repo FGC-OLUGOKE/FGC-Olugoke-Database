@@ -15,7 +15,7 @@ from django.utils.http import urlsafe_base64_encode
 from django.utils import timezone
 from django.core.mail import send_mail
 from django.contrib.auth.password_validation import validate_password
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Prefetch
 from django.db import transaction
 
 from rest_framework.permissions import AllowAny
@@ -27,19 +27,43 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 
 from .models import (
-    ActivityLog, AdminAccount, Announcement, ApprovalRequest,
-    AttendanceRecord, Category, ChurchEvent, Department,
-    DepartmentReport, Member, Notification, Pastorate,
+    ActivityLog,
+    AdminAccount,
+    Announcement,
+    ApprovalRequest,
+    AttendanceRecord,
+    AttendanceSession,
+    AttendanceEntry,
+    AttendanceGuest,
+    AttendanceAuditLog,
+    Category,
+    ChurchEvent,
+    Department,
+    DepartmentReport,
+    Member,
+    Notification,
+    Pastorate,
     PasswordResetToken,
 )
 
 from .serializers import (
-    ActivityLogSerializer, AdminAccountSerializer,
-    AnnouncementSerializer, ApprovalRequestSerializer,
-    AttendanceRecordSerializer, ChurchEventSerializer,
-    DepartmentReportSerializer, DepartmentSerializer,
-    MemberSerializer, NotificationSerializer,
-    PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
+    ActivityLogSerializer,
+    AdminAccountSerializer,
+    AnnouncementSerializer,
+    ApprovalRequestSerializer,
+    AttendanceRecordSerializer,
+    AttendanceSessionSerializer,
+    AttendanceEntrySerializer,
+    AttendanceMemberSerializer,
+    AttendanceGuestSerializer,
+    AttendanceAuditLogSerializer,
+    ChurchEventSerializer,
+    DepartmentReportSerializer,
+    DepartmentSerializer,
+    MemberSerializer,
+    NotificationSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
     PastorateSerializer,
 )
 
@@ -675,6 +699,344 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         if account.role in (AdminAccount.DEPARTMENT_ADMIN, AdminAccount.PASTORATE) and not can_manage_department(account, department): raise permissions.PermissionDenied("You may only record attendance for an assigned department.")
         record = serializer.save(recorded_by=self.request.user, category=category, department=department)
         log_activity(self.request.user, f"Recorded attendance for {record.date:%b %d}", department)
+
+
+class AttendanceSessionViewSet(viewsets.ModelViewSet):
+    serializer_class = AttendanceSessionSerializer
+    permission_classes = (IsApplicationAdmin,)
+
+    def get_permissions(self):
+        write_actions = (
+            "create",
+            "update",
+            "partial_update",
+            "destroy",
+            "record_entry",
+            "add_guest",
+            "submit",
+            "reopen",
+        )
+
+        if self.action in write_actions:
+            return [IsApplicationAdmin(), SuperAdminOnly()]
+
+        return [IsApplicationAdmin()]
+
+    def get_queryset(self):
+        account = account_for(self.request.user)
+
+        queryset = AttendanceSession.objects.select_related(
+            "created_by",
+            "submitted_by",
+        )
+
+        entries = AttendanceEntry.objects.select_related(
+            "member",
+            "recorded_by",
+        )
+
+        if account.role == AdminAccount.CATEGORY_ADMIN:
+            entries = entries.filter(member__category=account.category)
+
+            return queryset.prefetch_related(
+                Prefetch("entries", queryset=entries),
+                Prefetch("guests", queryset=AttendanceGuest.objects.none()),
+                Prefetch("audit_logs", queryset=AttendanceAuditLog.objects.none()),
+            )
+
+        return queryset.prefetch_related(
+            Prefetch("entries", queryset=entries),
+            "guests",
+            "audit_logs__performed_by",
+        )
+
+    def perform_create(self, serializer):
+        session = serializer.save(created_by=self.request.user)
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=self.request.user,
+            action=AttendanceAuditLog.CREATED,
+        )
+
+    def perform_update(self, serializer):
+        session = self.get_object()
+
+        if session.status == AttendanceSession.SUBMITTED:
+            raise PermissionDenied(
+                "This session is submitted. Reopen it before making changes."
+            )
+
+        old_values = {
+            "date": str(session.date),
+            "service_type": session.service_type,
+            "stage": session.stage,
+            "title": session.title,
+            "notes": session.notes,
+        }
+
+        session = serializer.save()
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=self.request.user,
+            action=AttendanceAuditLog.CORRECTED,
+            details={
+                "type": "session_updated",
+                "previous_values": old_values,
+                "new_values": {
+                    "date": str(session.date),
+                    "service_type": session.service_type,
+                    "stage": session.stage,
+                    "title": session.title,
+                    "notes": session.notes,
+                },
+            },
+        )
+
+    def perform_destroy(self, instance):
+        if instance.status == AttendanceSession.SUBMITTED:
+            raise PermissionDenied(
+                "Submitted sessions cannot be deleted."
+            )
+
+        instance.delete()
+
+
+    @action(detail=True, methods=("get",), url_path="members")
+    def members(self, request, pk=None):
+        session = self.get_object()
+        account = account_for(request.user)
+
+        members = Member.objects.all().order_by("last_name", "first_name")
+
+        if account.role == AdminAccount.CATEGORY_ADMIN:
+            members = members.filter(category=account.category)
+
+        search = request.query_params.get("search", "").strip()
+
+        if search:
+            members = members.filter(
+                Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+                | Q(membership_id__icontains=search)
+            )
+
+        entries = {
+            entry.member_id: entry.status
+            for entry in AttendanceEntry.objects.filter(
+                session=session,
+                member__in=members,
+            )
+        }
+
+        member_data = AttendanceMemberSerializer(
+            members,
+            many=True,
+        ).data
+
+        results = []
+
+        for member in member_data:
+            member_id = member["id"]
+            attendance_status = entries.get(member_id, "not_recorded")
+
+            results.append({
+                **member,
+                "attendance_status": attendance_status,
+            })
+
+        present_count = sum(
+            1 for member in results
+            if member["attendance_status"] == AttendanceEntry.PRESENT
+        )
+
+        absent_count = sum(
+            1 for member in results
+            if member["attendance_status"] == AttendanceEntry.ABSENT
+        )
+
+        return Response({
+            "total_members": len(results),
+            "present": present_count,
+            "absent": absent_count,
+            "not_recorded": len(results) - present_count - absent_count,
+            "members": results,
+        })
+
+
+    @action(detail=True, methods=("post",), url_path="entries")
+    def record_entry(self, request, pk=None):
+        session = self.get_object()
+
+        if session.status == AttendanceSession.SUBMITTED:
+            return Response(
+                {"detail": "Reopen this session before editing attendance."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member_id = request.data.get("member_id")
+        entry_status = request.data.get("status")
+
+        if not member_id or entry_status not in (
+            AttendanceEntry.PRESENT,
+            AttendanceEntry.ABSENT,
+            "not_recorded",
+        ):
+            return Response(
+                {"detail": "Provide a valid member_id and status."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member = Member.objects.filter(pk=member_id).first()
+
+        if not member:
+            return Response(
+                {"detail": "Member not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if entry_status == "not_recorded":
+            deleted_count, _ = AttendanceEntry.objects.filter(
+                session=session,
+                member=member,
+            ).delete()
+
+            if deleted_count:
+                AttendanceAuditLog.objects.create(
+                    session=session,
+                    performed_by=request.user,
+                    action=AttendanceAuditLog.CORRECTED,
+                    details={
+                        "type": "attendance_cleared",
+                        "member_id": member.id,
+                        "member_name": str(member),
+                    },
+                )
+
+            return Response(
+                {"detail": "Attendance entry cleared."},
+                status=status.HTTP_200_OK,
+            )
+
+        entry, created = AttendanceEntry.objects.update_or_create(
+            session=session,
+            member=member,
+            defaults={
+                "status": entry_status,
+                "recorded_by": request.user,
+            },
+        )
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=request.user,
+            action=AttendanceAuditLog.CORRECTED,
+            details={
+                "type": "attendance_recorded" if created else "attendance_updated",
+                "member_id": member.id,
+                "member_name": str(member),
+                "status": entry_status,
+            },
+        )
+
+        return Response(
+            AttendanceEntrySerializer(entry).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=("post",), url_path="guests")
+    def add_guest(self, request, pk=None):
+        session = self.get_object()
+
+        if session.status == AttendanceSession.SUBMITTED:
+            return Response(
+                {"detail": "Reopen this session before adding guests."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        full_name = str(request.data.get("full_name", "")).strip()
+        notes = str(request.data.get("notes", "")).strip()
+
+        if not full_name:
+            return Response(
+                {"full_name": "Guest name is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        guest = AttendanceGuest.objects.create(
+            session=session,
+            full_name=full_name,
+            notes=notes,
+            recorded_by=request.user,
+        )
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=request.user,
+            action=AttendanceAuditLog.CORRECTED,
+            details={
+                "type": "guest_added",
+                "guest_id": guest.id,
+                "guest_name": guest.full_name,
+            },
+        )
+
+        return Response(
+            AttendanceGuestSerializer(guest).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=("post",))
+    def submit(self, request, pk=None):
+        session = self.get_object()
+
+        if session.status == AttendanceSession.SUBMITTED:
+            return Response(
+                {"detail": "This session has already been submitted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        session.status = AttendanceSession.SUBMITTED
+        session.submitted_by = request.user
+        session.submitted_at = timezone.now()
+        session.save(
+            update_fields=("status", "submitted_by", "submitted_at", "updated_at")
+        )
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=request.user,
+            action=AttendanceAuditLog.SUBMITTED,
+        )
+
+        return Response(self.get_serializer(session).data)
+
+    @action(detail=True, methods=("post",))
+    def reopen(self, request, pk=None):
+        session = self.get_object()
+
+        if session.status != AttendanceSession.SUBMITTED:
+            return Response(
+                {"detail": "Only submitted sessions can be reopened."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        session.status = AttendanceSession.DRAFT
+        session.submitted_by = None
+        session.submitted_at = None
+        session.save(
+            update_fields=("status", "submitted_by", "submitted_at", "updated_at")
+        )
+
+        AttendanceAuditLog.objects.create(
+            session=session,
+            performed_by=request.user,
+            action=AttendanceAuditLog.REOPENED,
+        )
+
+        return Response(self.get_serializer(session).data)
+
 
 class ChurchEventViewSet(viewsets.ModelViewSet):
     serializer_class = ChurchEventSerializer; permission_classes = (IsApplicationAdmin, NonCategoryAdmin, ReadOnlyManagingAdmin)

@@ -151,6 +151,204 @@ class AttendanceRecord(models.Model):
     class Meta:
         ordering = ("date",)
 
+class AttendanceSession(models.Model):
+    SUNDAY = "sunday"
+    TUESDAY = "tuesday"
+    THURSDAY = "thursday"
+    SPECIAL = "special"
+
+    SERVICE_CHOICES = (
+        (SUNDAY, "Sunday Service"),
+        (TUESDAY, "Tuesday Bible Study"),
+        (THURSDAY, "Thursday Prayer Meeting"),
+        (SPECIAL, "Special Programme"),
+    )
+
+    NO_STAGE = "not_applicable"
+    PRE_SERMON = "pre_sermon"
+    POST_SERMON = "post_sermon"
+
+    STAGE_CHOICES = (
+        (NO_STAGE, "Not Applicable"),
+        (PRE_SERMON, "Pre-Sermon"),
+        (POST_SERMON, "Post-Sermon"),
+    )
+
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+
+    STATUS_CHOICES = (
+        (DRAFT, "Draft"),
+        (SUBMITTED, "Submitted"),
+    )
+
+    date = models.DateField()
+    service_type = models.CharField(max_length=20, choices=SERVICE_CHOICES)
+    stage = models.CharField(
+        max_length=20,
+        choices=STAGE_CHOICES,
+        default=NO_STAGE,
+    )
+    title = models.CharField(max_length=255, blank=True)
+    notes = models.TextField(blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=DRAFT,
+    )
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_attendance_sessions",
+    )
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="submitted_attendance_sessions",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-date", "service_type", "stage")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("date", "service_type", "stage", "title"),
+                name="unique_attendance_session",
+            ),
+        ]
+
+    def clean(self):
+        if self.service_type == self.SUNDAY:
+            if self.stage not in (self.PRE_SERMON, self.POST_SERMON):
+                raise ValidationError(
+                    "Sunday attendance must have a Pre-Sermon or Post-Sermon stage."
+                )
+            if self.title:
+                raise ValidationError(
+                    "Sunday sessions should not have a custom title."
+                )
+        elif self.stage != self.NO_STAGE:
+            raise ValidationError(
+                "Only Sunday services can have attendance stages."
+            )
+
+        if self.service_type == self.SPECIAL and not self.title.strip():
+            raise ValidationError(
+                {"title": "A special programme must have a title."}
+            )
+
+        if self.service_type != self.SPECIAL and self.title:
+            raise ValidationError(
+                {"title": "Only special programmes can have a custom title."}
+            )
+
+    def __str__(self):
+        return f"{self.get_service_type_display()} - {self.date}"
+
+
+class AttendanceEntry(models.Model):
+    PRESENT = "present"
+    ABSENT = "absent"
+
+    STATUS_CHOICES = (
+        (PRESENT, "Present"),
+        (ABSENT, "Absent"),
+    )
+
+    session = models.ForeignKey(
+        AttendanceSession,
+        on_delete=models.CASCADE,
+        related_name="entries",
+    )
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.PROTECT,
+        related_name="attendance_entries",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="recorded_attendance_entries",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("member__last_name", "member__first_name")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("session", "member"),
+                name="unique_member_attendance_per_session",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.member} - {self.get_status_display()}"
+
+
+class AttendanceGuest(models.Model):
+    session = models.ForeignKey(
+        AttendanceSession,
+        on_delete=models.CASCADE,
+        related_name="guests",
+    )
+    full_name = models.CharField(max_length=255)
+    notes = models.CharField(max_length=255, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="recorded_attendance_guests",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("full_name",)
+
+    def __str__(self):
+        return f"{self.full_name} - {self.session.date}"
+
+
+class AttendanceAuditLog(models.Model):
+    CREATED = "created"
+    SUBMITTED = "submitted"
+    REOPENED = "reopened"
+    CORRECTED = "corrected"
+
+    ACTION_CHOICES = (
+        (CREATED, "Session Created"),
+        (SUBMITTED, "Session Submitted"),
+        (REOPENED, "Session Reopened"),
+        (CORRECTED, "Attendance Corrected"),
+    )
+
+    session = models.ForeignKey(
+        AttendanceSession,
+        on_delete=models.CASCADE,
+        related_name="audit_logs",
+    )
+    performed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="attendance_audit_logs",
+    )
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES)
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"{self.get_action_display()} - {self.session}"
+
 
 class ChurchEvent(models.Model):
     name = models.CharField(max_length=255)

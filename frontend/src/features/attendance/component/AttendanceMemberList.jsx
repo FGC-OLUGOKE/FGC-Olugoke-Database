@@ -70,7 +70,7 @@ export default function AttendanceMemberList({
                 {members.map((member) => (
                     <div
                         key={member.id}
-                        className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)] items-center gap-4 border-b border-gray-100 px-5 py-3 last:border-b-0"
+                        className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)] items-center gap-6 border-b border-gray-100 px-5 py-4 transition-colors hover:bg-gray-50/70 last:border-b-0"
                     >
                         <MemberIdentity member={member} />
 
@@ -99,7 +99,7 @@ export default function AttendanceMemberList({
                 {members.map((member) => (
                     <div
                         key={member.id}
-                        className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm"
+                        className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
                     >
                         <div className="space-y-3">
                             <MemberIdentity member={member} />
@@ -233,6 +233,7 @@ function AttendanceControls({ status, onChange }) {
     );
 }
 
+
 function AttendanceButton({
     label,
     active,
@@ -246,18 +247,19 @@ function AttendanceButton({
             type="button"
             onClick={onClick}
             aria-pressed={active}
-            className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
+            className={`flex min-h-10 flex-1 items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
                 active
                     ? isPresent
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-red-200 bg-red-50 text-red-700"
-                    : "border-gray-200 bg-gray-50 text-gray-500 hover:border-gray-300 hover:bg-white"
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-red-600 bg-red-600 text-white"
+                    : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
             }`}
         >
             {label}
         </button>
     );
 }
+
 
 function MobileAttendanceControls({ status, onChange }) {
     const currentStatus = status || "not-recorded";

@@ -1,6 +1,5 @@
 import { useRef } from "react";
-import { ArrowLeft, CalendarDays, Check, History } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ArrowLeft, CalendarDays, Check } from "lucide-react";
 
 import Button from "../../../components/ui/Button";
 import SectionCard from "../../../components/ui/SectionCard";
@@ -61,14 +60,6 @@ export default function AttendanceSessionView({
           </p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-end">
-          <button
-            type="button"
-            onClick={() => navigate("/attendance/sessions")}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-4 text-sm font-semibold text-[#154d78] transition hover:border-[#154d78]/40 hover:bg-[#154d78]/10"
-          >
-            <History className="h-4 w-4" />
-            View saved sessions
-          </button>
           <DateField value={date} onChange={onDateChange} />
         </div>
       </div>

@@ -15,15 +15,16 @@ import {
 } from "./api";
 import AttendanceLanding from "./component/AttendanceLanding";
 import AttendanceSessionView from "./component/AttendanceSessionView";
-import { ATTENDANCE_TYPES, FALLBACK_MEMBERS } from "./attendanceConstants";
+import { ATTENDANCE_TYPES } from "./attendanceConstants";
 import { labelForType, memberName, today } from "./attendanceUtils";
 
 export default function AttendancePage() {
   const toast = useToast();
   const { user } = useAuth();
+  const canManageAttendance = user?.role === "super_admin";
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [members, setMembers] = useState(() => getCached("/members/") || FALLBACK_MEMBERS);
+  const [members, setMembers] = useState(() => getCached("/members/") || []);
   const [selectedType, setSelectedType] = useState(null);
   const [checkpoint, setCheckpoint] = useState("pre-sermon");
   const [date, setDate] = useState(today);
@@ -104,15 +105,25 @@ export default function AttendancePage() {
   }, [attendance, categoryFilter, scopedMembers, search, sortBy]);
 
   const totals = useMemo(() => {
-    const presentMembers = Object.values(attendance).filter(
-      (status) => status === "present",
-    ).length;
-    return {
-      total: scopedMembers.length + unregistered.length,
-      present: presentMembers + unregistered.length,
-      absent: scopedMembers.length - presentMembers,
-    };
-  }, [attendance, scopedMembers.length, unregistered.length]);
+  const statuses = Object.values(attendance);
+
+  const presentMembers = statuses.filter(
+    (status) => status === "present",
+  ).length;
+
+  const absentMembers = statuses.filter(
+    (status) => status === "absent",
+  ).length;
+
+  const notRecordedMembers = scopedMembers.length - presentMembers - absentMembers;
+
+  return {
+    total: scopedMembers.length + unregistered.length,
+    present: presentMembers + unregistered.length,
+    absent: absentMembers,
+    notRecorded: notRecordedMembers,
+  };
+}, [attendance, scopedMembers.length, unregistered.length]);
 
   function openType(typeId) {
     setSelectedType(typeId);
@@ -227,6 +238,14 @@ export default function AttendancePage() {
   }
 
   if (isLoading) return <LoadingState label="Loading attendance..." />;
+
+  if (!canManageAttendance) {
+    return (
+      <Feedback>
+        You have read-only access to attendance. Only Super Admin can record or edit attendance.
+      </Feedback>
+    );
+  }
 
   if (!selectedType) {
     return (

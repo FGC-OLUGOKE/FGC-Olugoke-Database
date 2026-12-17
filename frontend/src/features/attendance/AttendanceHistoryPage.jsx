@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, History, TrendingUp } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { History, TrendingUp } from "lucide-react";
 
 import ExportButton from "../../components/ui/ExportButton";
 import LoadingState from "../../components/ui/LoadingState";
@@ -10,16 +9,14 @@ import { exportToCsv, exportToExcel, printReport } from "../../lib/exportUtils";
 import { getMembers } from "../members/api";
 import { getAttendanceHistory } from "./api";
 import AttendanceHistoryPanel from "./component/AttendanceHistoryPanel";
-import { FALLBACK_MEMBERS } from "./attendanceConstants";
 import { labelForType } from "./attendanceUtils";
 import { useToast } from "../../components/ui/ToastProvider";
 import AttendanceNavigation from "./component/AttendanceNavigation";
 
 export default function AttendanceHistoryPage() {
   const toast = useToast();
-  const navigate = useNavigate();
   const [members, setMembers] = useState(
-    () => getCached("/members/") || FALLBACK_MEMBERS,
+    () => getCached("/members/") || [],
   );
   const [sessions, setSessions] = useState([]);
   const [filter, setFilter] = useState("");
@@ -128,14 +125,6 @@ export default function AttendanceHistoryPage() {
       <AttendanceNavigation />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <button
-            type="button"
-            onClick={() => navigate("/attendance")}
-            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-[#154d78]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to attendance
-          </button>
           <div className="flex items-center gap-2">
             <History className="h-5 w-5 text-[#154d78]" />
             <h1 className="text-2xl font-semibold text-gray-900">

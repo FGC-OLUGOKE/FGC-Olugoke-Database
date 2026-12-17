@@ -16,7 +16,7 @@ function Stat({
     iconBgClass,
 }) {
     return (
-        <div className="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+        <div className="group rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow duration-200 hover:shadow-md sm:p-5">
             <div className="flex items-start justify-between gap-4">
                 <div
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${iconBgClass}`}
@@ -27,7 +27,7 @@ function Stat({
                     />
                 </div>
 
-                <p className="text-right text-2xl font-semibold tracking-tight text-gray-900">
+                <p className="text-right text-2xl font-semibold tabular-nums tracking-tight text-gray-900">
                     {Number(value || 0).toLocaleString()}
                 </p>
             </div>
@@ -186,8 +186,8 @@ export default function AttendanceStats({
                     label="Average Attendance"
                     value={stats.average}
                     description="Average members present per session"
-                    iconClass="text-[#4a2969]"
-                    iconBgClass="bg-[#4a2969]/10"
+                    iconClass="text-[#154d78]"
+                    iconBgClass="bg-[#154d78]/10"
                 />
 
                 <Stat
@@ -222,8 +222,8 @@ export default function AttendanceStats({
                 label={`${prefix}Average`}
                 value={stats.average}
                 description="Average attendance per service"
-                iconClass="text-[#4a2969]"
-                iconBgClass="bg-[#4a2969]/10"
+                iconClass="text-[#154d78]"
+                iconBgClass="bg-[#154d78]/10"
             />
 
             <Stat

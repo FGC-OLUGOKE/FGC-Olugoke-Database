@@ -1,227 +1,232 @@
-const STORAGE_KEY = "fgc-attendance-sessions";
 
-function readSessions() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+import { apiRequest, clearGetCache } from "../../lib/apiClient";
 
-    if (!stored) {
-      return [];
-    }
+const BASE_URL = "/attendance/sessions/";
 
-    const parsed = JSON.parse(stored);
+const TYPE_TO_SERVICE = {
+  "sunday-service": "sunday",
+  "bible-study": "tuesday",
+  "prayer-meeting": "thursday",
+  "special": "special",
+};
 
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+const SERVICE_TO_TYPE = {
+  sunday: "sunday-service",
+  tuesday: "bible-study",
+  thursday: "prayer-meeting",
+  special: "special",
+};
+
+const CHECKPOINT_TO_STAGE = {
+  "pre-sermon": "pre_sermon",
+  "post-sermon": "post_sermon",
+};
+
+const STAGE_TO_CHECKPOINT = {
+  pre_sermon: "pre-sermon",
+  post_sermon: "post-sermon",
+};
+
+function normalizeMember(member) {
+  return {
+    id: member.id,
+    firstName: member.first_name,
+    lastName: member.last_name,
+    membershipId: member.membership_id,
+    category: member.category,
+  };
+}
+
+async function normalizeSession(session) {
+  const attendance = {};
+
+  const guests = (session.guests || []).map((guest) => ({
+    id: guest.id,
+    name: guest.full_name,
+    notes: guest.notes,
+  }));
+
+  for (const entry of session.entries || []) {
+    attendance[entry.member.id] = entry.status;
+  }
+
+  const memberTotals = await getSessionMembers(session.id);
+
+  const type = SERVICE_TO_TYPE[session.service_type] || session.service_type;
+  const checkpoint = STAGE_TO_CHECKPOINT[session.stage] || "";
+
+  const eventName =
+    session.title ||
+    (type === "sunday-service"
+      ? `Sunday Service - ${checkpoint === "pre-sermon" ? "Pre-Sermon" : "Post-Sermon"}`
+      : type === "bible-study"
+        ? "Tuesday Bible Study"
+        : type === "prayer-meeting"
+          ? "Thursday Prayer Meeting"
+          : "Special Programme");
+
+  return {
+    ...session,
+    type,
+    checkpoint,
+    eventName,
+    attendance,
+    unregisteredAttendees: guests,
+    totals: {
+      total: memberTotals.totalMembers + guests.length,
+      present: memberTotals.present + guests.length,
+      absent: memberTotals.absent,
+      notRecorded: memberTotals.notRecorded,
+    },
+    status: session.status,
+    createdAt: session.created_at,
+    updatedAt: session.updated_at,
+    submittedAt: session.submitted_at,
+  };
+}
+
+function buildSessionPayload(payload) {
+  const serviceType = TYPE_TO_SERVICE[payload.type];
+
+  if (!serviceType) {
+    throw new Error("Invalid attendance type.");
+  }
+
+  return {
+    date: payload.date,
+    service_type: serviceType,
+    stage:
+      serviceType === "sunday"
+        ? CHECKPOINT_TO_STAGE[payload.checkpoint]
+        : "not_applicable",
+    title: serviceType === "special" ? payload.eventName || "" : "",
+    notes: payload.notes || "",
+  };
+}
+
+async function recordAttendance(sessionId, attendance = {}) {
+  const entries = Object.entries(attendance);
+
+  for (const [memberId, status] of entries) {
+    await apiRequest(`${BASE_URL}${sessionId}/entries/`, {
+      method: "POST",
+      body: JSON.stringify({
+        member_id: Number(memberId),
+        status: status === "not-recorded" ? "not_recorded" : status,
+      }),
+    });
   }
 }
 
-function writeSessions(sessions) {
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(sessions)
-  );
+async function recordGuests(sessionId, guests = []) {
+  for (const guest of guests) {
+    if (!guest.name?.trim()) continue;
+
+    await apiRequest(`${BASE_URL}${sessionId}/guests/`, {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: guest.name.trim(),
+        notes: guest.notes || "",
+      }),
+    });
+  }
 }
 
 export async function getAttendanceHistory() {
-  return readSessions();
+  const response = await apiRequest(BASE_URL);
+  const sessions = Array.isArray(response) ? response : response.results || [];
+
+  return Promise.all(sessions.map(normalizeSession));
 }
 
 export async function getAttendanceSession(sessionId) {
-  const sessions = readSessions();
-
-  return (
-    sessions.find(
-      (session) => String(session.id) === String(sessionId)
-    ) || null
-  );
+  const session = await apiRequest(`${BASE_URL}${sessionId}/`);
+  return normalizeSession(session);
 }
 
-export async function createAttendanceSession(
-  payload
-) {
-  const sessions = readSessions();
+export async function getSessionMembers(sessionId, search = "") {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
 
-  const session = {
-    ...payload,
-    id: `attendance-${Date.now()}`,
-    status: payload.status || "saved",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+  const response = await apiRequest(
+    `${BASE_URL}${sessionId}/members/${query}`,
+  );
+
+  return {
+    totalMembers: response.total_members,
+    present: response.present,
+    absent: response.absent,
+    notRecorded: response.not_recorded,
+    members: response.members.map((member) => ({
+      ...normalizeMember(member),
+      attendanceStatus: member.attendance_status.replace("_", "-"),
+    })),
   };
-
-  const updated = [session, ...sessions];
-
-  writeSessions(updated);
-
-  return session;
 }
 
-export async function updateAttendanceSession(
-  sessionId,
-  changes
-) {
-  const sessions = readSessions();
+export async function createAttendanceSession(payload) {
+  const session = await apiRequest(BASE_URL, {
+    method: "POST",
+    body: JSON.stringify(buildSessionPayload(payload)),
+  });
 
-  const index = sessions.findIndex(
-    (session) =>
-      String(session.id) === String(sessionId)
-  );
+  const sessionId = session.id;
 
-  if (index === -1) {
-    throw new Error("Attendance session not found.");
-  }
+  await recordAttendance(sessionId, payload.attendance);
+  await recordGuests(sessionId, payload.unregisteredAttendees);
 
-  if (
-    sessions[index].status === "submitted" ||
-    sessions[index].status === "locked"
-  ) {
+  clearGetCache();
+
+  return getAttendanceSession(sessionId);
+}
+
+export async function updateAttendanceSession(sessionId, changes) {
+  const current = await getAttendanceSession(sessionId);
+
+  if (current.status === "submitted") {
     throw new Error("Submitted attendance sessions cannot be edited.");
   }
 
-  const updatedSession = {
-    ...sessions[index],
-    ...changes,
-    updatedAt: new Date().toISOString(),
-  };
+  const updated = await apiRequest(`${BASE_URL}${sessionId}/`, {
+    method: "PATCH",
+    body: JSON.stringify(buildSessionPayload({
+      ...current,
+      ...changes,
+    })),
+  });
 
-  sessions[index] = updatedSession;
-
-  writeSessions(sessions);
-
-  return updatedSession;
-}
-
-export async function saveClassAttendance({
-  sessionId,
-  classId,
-  attendance,
-}) {
-  const sessions = readSessions();
-
-  const index = sessions.findIndex(
-    (session) =>
-      String(session.id) === String(sessionId)
-  );
-
-  if (index === -1) {
-    throw new Error("Attendance session not found.");
+  if (changes.attendance) {
+    await recordAttendance(sessionId, changes.attendance);
   }
 
-  const session = sessions[index];
 
-  if (
-    session.status === "submitted" ||
-    session.status === "locked"
-  ) {
-    throw new Error(
-      "This attendance session has already been submitted."
-    );
-  }
 
-  const existingRecords =
-    session.attendanceRecords || [];
+  clearGetCache();
 
-  const filteredRecords = existingRecords.filter(
-    (record) =>
-      String(record.classId) !== String(classId)
-  );
-
-  const classRecords = Object.entries(
-    attendance || {}
-  ).map(([memberId, status]) => ({
-    memberId,
-    classId,
-    status,
-  }));
-
-  sessions[index] = {
-    ...session,
-    attendanceRecords: [
-      ...filteredRecords,
-      ...classRecords,
-    ],
-    updatedAt: new Date().toISOString(),
-  };
-
-  writeSessions(sessions);
-
-  return sessions[index];
-}
-
-export async function saveServiceAttendance({
-  sessionId,
-  attendance,
-}) {
-  const sessions = readSessions();
-
-  const index = sessions.findIndex(
-    (session) =>
-      String(session.id) === String(sessionId)
-  );
-
-  if (index === -1) {
-    throw new Error("Attendance session not found.");
-  }
-
-  const session = sessions[index];
-
-  if (
-    session.status === "submitted" ||
-    session.status === "locked"
-  ) {
-    throw new Error(
-      "This attendance session has already been submitted."
-    );
-  }
-
-  sessions[index] = {
-    ...session,
-    serviceAttendance: attendance,
-    updatedAt: new Date().toISOString(),
-  };
-
-  writeSessions(sessions);
-
-  return sessions[index];
-}
-
-export async function deleteAttendanceSession(
-  sessionId
-) {
-  const sessions = readSessions();
-
-  const session = sessions.find(
-    (item) =>
-      String(item.id) === String(sessionId)
-  );
-
-  if (!session) {
-    throw new Error("Attendance session not found.");
-  }
-
-  if (
-    session.status === "submitted" ||
-    session.status === "locked"
-  ) {
-    throw new Error(
-      "Submitted attendance sessions cannot be deleted."
-    );
-  }
-
-  const updated = sessions.filter(
-    (item) =>
-      String(item.id) !== String(sessionId)
-  );
-
-  writeSessions(updated);
-
-  return true;
+  return normalizeSession(updated);
 }
 
 export async function submitAttendanceSession(sessionId) {
-  return updateAttendanceSession(sessionId, {
-    status: "submitted",
-    submittedAt: new Date().toISOString(),
+  const session = await apiRequest(`${BASE_URL}${sessionId}/submit/`, {
+    method: "POST",
   });
+
+  clearGetCache();
+  return normalizeSession(session);
+}
+
+export async function reopenAttendanceSession(sessionId) {
+  const session = await apiRequest(`${BASE_URL}${sessionId}/reopen/`, {
+    method: "POST",
+  });
+
+  clearGetCache();
+  return normalizeSession(session);
+}
+
+export async function deleteAttendanceSession(sessionId) {
+  await apiRequest(`${BASE_URL}${sessionId}/`, {
+    method: "DELETE",
+  });
+
+  clearGetCache();
 }

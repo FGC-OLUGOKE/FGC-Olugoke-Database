@@ -8,7 +8,6 @@ const AuthContext = createContext(null);
 const PREFETCH_PATHS = [
   "/members/",
   "/departments/",
-  "/attendance/",
   "/approval-requests/",
   "/membership-growth/",
 ];

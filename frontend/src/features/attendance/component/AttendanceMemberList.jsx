@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import Pagination from "../../../components/ui/Pagination";
 import { Check, Search, UserPlus, Users, X } from "lucide-react";
 import Button from "../../../components/ui/Button";
 import EmptyState from "../../../components/ui/EmptyState";
@@ -21,6 +23,17 @@ export default function AttendanceMemberList({
     unregistered,
     onRemoveUnregistered,
 }) {
+    const [currentPage, setCurrentPage] = useState(1);
+    const pageSize = 10;
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [members]);
+
+    const paginatedMembers = members.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+    );
     return (
         <div>
             <div className="grid grid-cols-1 gap-3 border-b border-gray-100 pb-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_13rem] lg:items-end">
@@ -67,7 +80,7 @@ export default function AttendanceMemberList({
                     <span>Attendance</span>
                 </div>
 
-                {members.map((member) => (
+                {paginatedMembers.map((member) => (
                     <div
                         key={member.id}
                         className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)] items-center gap-6 border-b border-gray-100 px-5 py-4 transition-colors hover:bg-gray-50/70 last:border-b-0"
@@ -96,7 +109,7 @@ export default function AttendanceMemberList({
 
             {/* Mobile */}
             <div className="mt-5 grid gap-3 md:hidden">
-                {members.map((member) => (
+                {paginatedMembers.map((member) => (
                     <div
                         key={member.id}
                         className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
@@ -122,6 +135,15 @@ export default function AttendanceMemberList({
                     />
                 )}
             </div>
+
+            <Pagination
+                page={currentPage}
+                pageSize={pageSize}
+                totalItems={members.length}
+                itemLabel="members"
+                onPrev={() => setCurrentPage((page) => page - 1)}
+                onNext={() => setCurrentPage((page) => page + 1)}
+            />
 
             {/* Unregistered attendee */}
             <div className="mt-6 rounded-xl border border-dashed border-[#154d78]/30 bg-[#154d78]/5 p-4">

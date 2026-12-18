@@ -1,5 +1,5 @@
 import { apiRequest } from "../../lib/apiClient";
-export const getMembers = () => apiRequest("/members/");
+export const getMembers = () => apiRequest("/members/", { cache: true });
 export const createMember = (data) => apiRequest("/members/", { method: "POST", body: JSON.stringify(data) });
 export const updateMember = (id, data) => apiRequest(`/members/${id}/`, { method: "PATCH", body: JSON.stringify(data) });
 export const deleteMember = (id) => apiRequest(`/members/${id}/`, { method: "DELETE" });

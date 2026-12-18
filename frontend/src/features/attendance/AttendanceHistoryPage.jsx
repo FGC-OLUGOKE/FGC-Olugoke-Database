@@ -37,10 +37,8 @@ export default function AttendanceHistoryPage() {
           setMembers(memberData);
         }
       })
-      .catch(() => {
-        if (mounted) {
-          toast.error("Attendance history could not be loaded. Try refreshing.");
-        }
+      .catch((error) => {
+        toast.error("Attendance history could not be loaded. Try refreshing.");
       })
       .finally(() => mounted && setIsLoading(false));
 

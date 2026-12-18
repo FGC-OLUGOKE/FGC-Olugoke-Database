@@ -133,7 +133,7 @@ async function recordGuests(sessionId, guests = []) {
 }
 
 export async function getAttendanceHistory() {
-  const response = await apiRequest(BASE_URL);
+  const response = await apiRequest(BASE_URL, { cache: true });
   const sessions = Array.isArray(response) ? response : response.results || [];
 
   return Promise.all(sessions.map(normalizeSession));
@@ -149,6 +149,7 @@ export async function getSessionMembers(sessionId, search = "") {
 
   const response = await apiRequest(
     `${BASE_URL}${sessionId}/members/${query}`,
+    { cache: true },
   );
 
   return {

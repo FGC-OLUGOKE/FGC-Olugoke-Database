@@ -34,7 +34,6 @@ export default function AttendanceSessionView({
   sessionStatus = "draft",
   isEditing = false,
 }) {
-  const navigate = useNavigate();
 
   return (
     <div className="space-y-6">

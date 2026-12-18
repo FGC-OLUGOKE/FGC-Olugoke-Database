@@ -35,6 +35,7 @@ export default function AttendancePage() {
   const [sortBy, setSortBy] = useState("name");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [savedSessions, setSavedSessions] = useState([]);
   const [editingSessionId, setEditingSessionId] = useState(null);
@@ -61,7 +62,12 @@ export default function AttendancePage() {
       .catch(() => {
         if (mounted) toast.error("Attendance history could not be loaded. Local records are still available.");
       })
-      .finally(() => mounted && setIsLoading(false));
+      .finally(() => {
+        if (mounted) {
+          setIsLoading(false);
+          setIsHistoryLoaded(true);
+        }
+      });
 
     return () => {
       mounted = false;
@@ -154,6 +160,11 @@ export default function AttendancePage() {
 
   function requestSaveAttendance() {
     if (!selectedType || isSaving) return;
+
+    if (!isHistoryLoaded) {
+      toast.error("Attendance history is still loading. Please try again shortly.");
+      return;
+    }
     const selectedDate = new Date(`${date}T00:00:00`);
     const todayDate = new Date(`${today()}T00:00:00`);
 
@@ -212,6 +223,11 @@ export default function AttendancePage() {
 
   async function saveDraft() {
     if (!selectedType || isSaving) return;
+
+    if (!isHistoryLoaded) {
+      toast.error("Attendance history is still loading. Please try again shortly.");
+      return;
+    }
     setIsSaving(true);
     try {
       const payload = {
@@ -237,7 +253,9 @@ export default function AttendancePage() {
     }
   }
 
-  if (isLoading) return <LoadingState label="Loading attendance..." />;
+  if (isLoading && editId) {
+    return <LoadingState label="Loading attendance..." />;
+  }
 
   if (!canManageAttendance) {
     return (

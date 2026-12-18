@@ -56,8 +56,10 @@ export async function apiRequest(path, options = {}) {
     const token = getToken();
     if (token) headers.Authorization = `Token ${token}`;
 
+    const { cache: _cache, ...fetchOptions } = options;
+
     const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
     });
 

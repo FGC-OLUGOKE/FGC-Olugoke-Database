@@ -18,6 +18,7 @@ export const ROLES = {
   DEPARTMENT_ADMIN: "department_admin",
   MANAGING_DEPARTMENTS: "managing_departments",
   PASTORATE: "pastorate",
+  SUNDAY_SCHOOL_TEACHER: "sunday_school_teacher",
 };
 
 export function isSuperAdmin(user) {
@@ -38,6 +39,10 @@ export function isManagingDepartments(user) {
 
 export function isPastorate(user) {
   return user?.role === ROLES.PASTORATE;
+}
+
+export function isSundaySchoolTeacher(user) {
+  return user?.role === ROLES.SUNDAY_SCHOOL_TEACHER;
 }
 
 /** Members visible to this user, scoped by role. */
@@ -126,6 +131,7 @@ export function getAllowedNavPaths(user) {
   if (isDepartmentAdmin(user)) return ["dashboard", "members", "departments", "birthdays", "reports"];
   if (isManagingDepartments(user)) return ["dashboard", "members", "attendance", "birthdays", "reports"];
   if (isPastorate(user)) return ["dashboard", "members", "departments", "attendance", "birthdays", "reports", "approvals"];
+  if (isSundaySchoolTeacher(user)) return ["sunday-school"];
   return ["dashboard"];
 }
 
@@ -136,5 +142,6 @@ export function getRoleLabel(user) {
   if (isDepartmentAdmin(user)) return `${user.scope} Department Admin`;
   if (isManagingDepartments(user)) return "Managing Departments";
   if (isPastorate(user)) return "Pastorate Admin";
+  if (isSundaySchoolTeacher(user)) return "Sunday School Teacher";
   return "Unknown Role";
 }

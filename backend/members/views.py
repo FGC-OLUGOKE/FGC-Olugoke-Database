@@ -3,7 +3,8 @@ import hashlib
 import logging
 import secrets
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 from PIL import Image, UnidentifiedImageError
 from supabase import create_client
 
@@ -44,6 +45,12 @@ from .models import (
     Notification,
     Pastorate,
     PasswordResetToken,
+    SundaySchoolClass,
+    SundaySchoolClassTeacher,
+    SundaySchoolEnrollment,
+    SundaySchoolSession,
+    SundaySchoolAttendanceEntry,
+    SundaySchoolGuest,
 )
 
 from .serializers import (
@@ -65,6 +72,11 @@ from .serializers import (
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     PastorateSerializer,
+    SundaySchoolClassSerializer,
+    SundaySchoolEnrollmentSerializer,
+    SundaySchoolSessionSerializer,
+    SundaySchoolAttendanceEntrySerializer,
+    SundaySchoolGuestSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -101,7 +113,23 @@ def notify(user, title, message):
     Notification.objects.create(recipient=user, title=title, message=message)
 
 class IsApplicationAdmin(permissions.BasePermission):
-    def has_permission(self, request, view): return bool(request.user and request.user.is_authenticated and account_for(request.user))
+    def has_permission(self, request, view):
+        account = account_for(request.user)
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and account
+            and account.role != AdminAccount.SUNDAY_SCHOOL_TEACHER
+        )
+
+
+class IsAuthenticatedAdminAccount(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and account_for(request.user)
+        )
 
 class SuperAdminOnly(permissions.BasePermission):
     def has_permission(self, request, view): return is_super_admin(request.user)
@@ -1246,11 +1274,11 @@ def logout(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 @api_view(("GET",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def me(request): return Response(AdminAccountSerializer(account_for(request.user)).data)
 
 @api_view(("POST",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def set_password(request):
     password = request.data.get("password", "")
     confirmation = request.data.get("confirmPassword", "")
@@ -1271,7 +1299,7 @@ def set_password(request):
     return Response({"detail": "Password set successfully."})
 
 @api_view(("POST",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def change_password(request):
     current_password = request.data.get("currentPassword", "")
     password = request.data.get("password", "")
@@ -1295,7 +1323,7 @@ def change_password(request):
     return Response({"detail": "Password changed successfully."})
 
 @api_view(("PATCH",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def change_profile_photo(request):
     account = account_for(request.user)
     account.profile_photo_url = request.data.get("photoUrl", "")
@@ -1304,7 +1332,7 @@ def change_profile_photo(request):
     return Response(AdminAccountSerializer(account).data)
 
 @api_view(("POST",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def upload_profile_photo(request):
     uploaded_file = request.FILES.get("file")
     photo_type = request.data.get("type")
@@ -1402,7 +1430,7 @@ def upload_profile_photo(request):
         )
 
 @api_view(("GET",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def membership_growth(request):
     """Cumulative registrations by month for the dashboard trend chart."""
     account = account_for(request.user)
@@ -1426,7 +1454,7 @@ def membership_growth(request):
     return Response(result)
 
 @api_view(("GET",))
-@permission_classes((IsApplicationAdmin,))
+@permission_classes((IsAuthenticatedAdminAccount,))
 def activity_log(request):
     if not is_super_admin(request.user):
         return Response({"detail": "Only the Super Admin can view activity logs."}, status=status.HTTP_403_FORBIDDEN)
@@ -1483,3 +1511,526 @@ class PasswordResetConfirmView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response({"detail": "Password has been reset."}, status=status.HTTP_200_OK)
+
+class SundaySchoolClassViewSet(viewsets.ModelViewSet):
+    serializer_class = SundaySchoolClassSerializer
+    permission_classes = (IsAuthenticatedAdminAccount,)
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve", "roster"):
+            return [IsAuthenticatedAdminAccount()]
+        return [IsAuthenticatedAdminAccount(), SuperAdminOnly()]
+
+    def get_queryset(self):
+        account = account_for(self.request.user)
+
+        queryset = SundaySchoolClass.objects.prefetch_related(
+            "teacher_assignments__teacher__user",
+        )
+
+        if account.role == AdminAccount.SUPER_ADMIN:
+            return queryset
+
+        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            return queryset.filter(
+                teacher_assignments__teacher=account,
+            ).distinct()
+
+        return queryset.none()
+
+    @action(detail=True, methods=("get",))
+    def roster(self, request, pk=None):
+        sunday_class = self.get_object()
+
+        enrollments = SundaySchoolEnrollment.objects.filter(
+            sunday_school_class=sunday_class,
+            is_active=True,
+        ).select_related("member")
+
+        return Response(
+            SundaySchoolEnrollmentSerializer(enrollments, many=True).data
+        )
+
+    @action(detail=True, methods=("post",), url_path="teachers")
+    def assign_teacher(self, request, pk=None):
+        sunday_class = self.get_object()
+        teacher_id = request.data.get("teacher_id")
+
+        if not teacher_id:
+            return Response(
+                {"detail": "teacher_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        teacher = AdminAccount.objects.filter(
+            user_id=teacher_id,
+            role=AdminAccount.SUNDAY_SCHOOL_TEACHER,
+        ).first()
+
+        if not teacher:
+            return Response(
+                {"detail": "Sunday School Teacher account not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        assignment, created = SundaySchoolClassTeacher.objects.get_or_create(
+            sunday_school_class=sunday_class,
+            teacher=teacher,
+        )
+
+        return Response(
+            SundaySchoolTeacherSerializer(assignment).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=("post",), url_path="teachers/remove")
+    def remove_teacher(self, request, pk=None):
+        sunday_class = self.get_object()
+        teacher_id = request.data.get("teacher_id")
+
+        if not teacher_id:
+            return Response(
+                {"detail": "teacher_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        deleted, _ = SundaySchoolClassTeacher.objects.filter(
+            sunday_school_class=sunday_class,
+            teacher__user_id=teacher_id,
+        ).delete()
+
+        if not deleted:
+            return Response(
+                {"detail": "Teacher assignment not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response({"detail": "Teacher removed from class."})
+
+    @action(detail=True, methods=("post",), url_path="enrollments")
+    def enroll_member(self, request, pk=None):
+        sunday_class = self.get_object()
+
+        if not sunday_class.is_active:
+            return Response(
+                {"detail": "Cannot enroll members in an archived class."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member_id = request.data.get("member_id")
+
+        if not member_id:
+            return Response(
+                {"detail": "member_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member = Member.objects.filter(pk=member_id).first()
+
+        if not member:
+            return Response(
+                {"detail": "Member not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if member.user_id and hasattr(member.user, "admin_account"):
+            return Response(
+                {"detail": "Admin accounts, including Sunday School teachers, cannot be enrolled as students."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = SundaySchoolEnrollment.objects.filter(
+            member=member,
+            is_active=True,
+        ).first()
+
+        if existing:
+            if existing.sunday_school_class_id == sunday_class.id:
+                return Response(
+                    {"detail": "Member is already enrolled in this class."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            return Response(
+                {
+                    "detail": "Member already belongs to another class. Use the transfer endpoint."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        enrollment = SundaySchoolEnrollment.objects.create(
+            member=member,
+            sunday_school_class=sunday_class,
+        )
+
+        return Response(
+            SundaySchoolEnrollmentSerializer(enrollment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=("post",), url_path="transfers")
+    def transfer_member(self, request, pk=None):
+        sunday_class = self.get_object()
+
+        if not sunday_class.is_active:
+            return Response(
+                {"detail": "Cannot transfer members into an archived class."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member_id = request.data.get("member_id")
+
+        if not member_id:
+            return Response(
+                {"detail": "member_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            member = Member.objects.filter(pk=member_id).first()
+
+            if not member:
+                return Response(
+                    {"detail": "Member not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            existing = SundaySchoolEnrollment.objects.select_for_update().filter(
+                member=member,
+                is_active=True,
+            ).first()
+
+            if not existing:
+                return Response(
+                    {"detail": "Member has no active class enrollment. Enroll them instead."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if existing.sunday_school_class_id == sunday_class.id:
+                return Response(
+                    {"detail": "Member is already in this class."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing.is_active = False
+            existing.ended_at = timezone.now()
+            existing.save(update_fields=("is_active", "ended_at"))
+
+            enrollment = SundaySchoolEnrollment.objects.create(
+                member=member,
+                sunday_school_class=sunday_class,
+            )
+
+        return Response(
+            SundaySchoolEnrollmentSerializer(enrollment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def perform_destroy(self, instance):
+        raise PermissionDenied(
+            "Sunday School classes cannot be deleted. Archive them instead."
+        )
+
+class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
+    serializer_class = SundaySchoolSessionSerializer
+    permission_classes = (IsAuthenticatedAdminAccount,)
+
+    def get_queryset(self):
+        account = account_for(self.request.user)
+
+        queryset = SundaySchoolSession.objects.select_related(
+            "sunday_school_class",
+            "created_by",
+            "submitted_by",
+        ).prefetch_related(
+            "attendance_entries__member",
+            "attendance_entries__recorded_by",
+            "guests__recorded_by",
+        )
+
+        if account.role == AdminAccount.SUPER_ADMIN:
+            return queryset
+
+        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            return queryset.filter(
+                sunday_school_class__teacher_assignments__teacher=account,
+            ).distinct()
+
+        return queryset.none()
+
+    def _ensure_teacher_window_open(self, session_date):
+        account = account_for(self.request.user)
+
+        # Super Admin is not restricted by the Monday deadline.
+        if account.role != AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            return
+
+        lagos_timezone = ZoneInfo("Africa/Lagos")
+
+        deadline = datetime.combine(
+            session_date + timedelta(days=1),
+            time.min,
+            tzinfo=lagos_timezone,
+        )
+
+        if timezone.now() >= deadline:
+            raise PermissionDenied(
+                "The attendance editing period for this session has ended. "
+                "Only the Super Admin can reopen or modify it now."
+            )
+
+    def _class_roster(self, session):
+        return Member.objects.filter(
+            sunday_school_enrollments__sunday_school_class=session.sunday_school_class,
+            sunday_school_enrollments__enrolled_at__date__lte=session.date,
+        ).filter(
+            Q(
+                sunday_school_enrollments__ended_at__isnull=True,
+            )
+            | Q(
+                sunday_school_enrollments__ended_at__date__gt=session.date,
+            )
+        ).distinct().order_by("last_name", "first_name")
+
+    def perform_create(self, serializer):
+        account = account_for(self.request.user)
+
+        if account.role not in (
+            AdminAccount.SUPER_ADMIN,
+            AdminAccount.SUNDAY_SCHOOL_TEACHER,
+        ):
+            raise PermissionDenied(
+                "You do not have access to Sunday School."
+            )
+
+        sunday_class = serializer.validated_data["sunday_school_class"]
+        self._ensure_teacher_window_open(
+            serializer.validated_data["date"]
+        )
+
+        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            assigned = SundaySchoolClassTeacher.objects.filter(
+                sunday_school_class=sunday_class,
+                teacher=account,
+            ).exists()
+
+            if not assigned:
+                raise PermissionDenied(
+                    "You are not assigned to this Sunday School class."
+                )
+
+        serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)
+
+        if session.status == SundaySchoolSession.SUBMITTED:
+            raise PermissionDenied(
+                "This session has been submitted. Reopen it before editing."
+            )
+
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._ensure_teacher_window_open(instance.date)
+        if instance.status == SundaySchoolSession.SUBMITTED:
+            raise PermissionDenied(
+                "Submitted sessions cannot be deleted."
+            )
+
+        instance.delete()
+
+    @action(detail=True, methods=("get",))
+    def roster(self, request, pk=None):
+        session = self.get_object()
+        members = self._class_roster(session)
+
+        entries = {
+            entry.member_id: entry.status
+            for entry in SundaySchoolAttendanceEntry.objects.filter(
+                session=session,
+            )
+        }
+
+        results = []
+
+        for member in members:
+            data = AttendanceMemberSerializer(member).data
+            data["attendance_status"] = entries.get(
+                member.id,
+                "not_recorded",
+            )
+            results.append(data)
+
+        present = sum(
+            1 for item in results
+            if item["attendance_status"] == SundaySchoolAttendanceEntry.PRESENT
+        )
+        absent = sum(
+            1 for item in results
+            if item["attendance_status"] == SundaySchoolAttendanceEntry.ABSENT
+        )
+
+        return Response({
+            "total_members": len(results),
+            "present": present,
+            "absent": absent,
+            "not_recorded": len(results) - present - absent,
+            "members": results,
+        })
+
+    @action(detail=True, methods=("post",), url_path="entries")
+    def record_entry(self, request, pk=None):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)    
+
+        if session.status == SundaySchoolSession.SUBMITTED:
+            return Response(
+                {"detail": "Reopen this session before editing attendance."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member_id = request.data.get("member_id")
+        entry_status = request.data.get("status")
+
+        if not member_id or entry_status not in (
+            SundaySchoolAttendanceEntry.PRESENT,
+            SundaySchoolAttendanceEntry.ABSENT,
+            "not_recorded",
+        ):
+            return Response(
+                {"detail": "Provide a valid member_id and status."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        member = self._class_roster(session).filter(pk=member_id).first()
+
+        if not member:
+            return Response(
+                {"detail": "Member is not enrolled in this class for this session date."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if entry_status == "not_recorded":
+            SundaySchoolAttendanceEntry.objects.filter(
+                session=session,
+                member=member,
+            ).delete()
+
+            return Response({"detail": "Attendance entry cleared."})
+
+        entry, _ = SundaySchoolAttendanceEntry.objects.update_or_create(
+            session=session,
+            member=member,
+            defaults={
+                "status": entry_status,
+                "recorded_by": request.user,
+            },
+        )
+
+        return Response(
+            SundaySchoolAttendanceEntrySerializer(entry).data,
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=("post",), url_path="guests")
+    def add_guest(self, request, pk=None):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)        
+
+        if session.status == SundaySchoolSession.SUBMITTED:
+            return Response(
+                {"detail": "Reopen this session before adding guests."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = SundaySchoolGuestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        guest = serializer.save(
+            session=session,
+            recorded_by=request.user,
+        )
+
+        return Response(
+            SundaySchoolGuestSerializer(guest).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=True,
+        methods=("delete",),
+        url_path=r"guests/(?P<guest_id>[^/.]+)",
+    )
+    def remove_guest(self, request, pk=None, guest_id=None):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)
+        if session.status == SundaySchoolSession.SUBMITTED:
+            return Response(
+                {"detail": "Reopen this session before removing guests."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        guest = SundaySchoolGuest.objects.filter(
+            pk=guest_id,
+            session=session,
+        ).first()
+
+        if not guest:
+            return Response(
+                {"detail": "Guest not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        guest.delete()
+        return Response({"detail": "Guest removed."})
+
+    @action(detail=True, methods=("post",))
+    def submit(self, request, pk=None):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)
+        if session.status == SundaySchoolSession.SUBMITTED:
+            return Response(
+                {"detail": "This session has already been submitted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        session.status = SundaySchoolSession.SUBMITTED
+        session.submitted_by = request.user
+        session.submitted_at = timezone.now()
+        session.save(
+            update_fields=(
+                "status",
+                "submitted_by",
+                "submitted_at",
+                "updated_at",
+            )
+        )
+
+        return Response(SundaySchoolSessionSerializer(session).data)
+
+    @action(detail=True, methods=("post",))
+    def reopen(self, request, pk=None):
+        session = self.get_object()
+        self._ensure_teacher_window_open(session.date)
+
+        if session.status != SundaySchoolSession.SUBMITTED:
+            return Response(
+                {"detail": "Only submitted sessions can be reopened."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        session.status = SundaySchoolSession.REOPENED
+        session.submitted_by = None
+        session.submitted_at = None
+        session.save(
+            update_fields=(
+                "status",
+                "submitted_by",
+                "submitted_at",
+                "updated_at",
+            )
+        )
+
+        return Response(SundaySchoolSessionSerializer(session).data)

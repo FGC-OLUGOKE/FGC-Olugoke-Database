@@ -29,6 +29,8 @@ from .views import (
     request_password_reset,
     set_password,
     upload_profile_photo,
+    SundaySchoolClassViewSet,
+    SundaySchoolSessionViewSet,
 )
 
 router = DefaultRouter()
@@ -43,6 +45,8 @@ router.register("attendance/sessions", AttendanceSessionViewSet, basename="atten
 router.register("events", ChurchEventViewSet, basename="event")
 router.register("approval-requests", ApprovalRequestViewSet, basename="approval-request")
 router.register("notifications", NotificationViewSet, basename="notification")
+router.register("sunday-school/classes",SundaySchoolClassViewSet,basename="sunday-school-class",)
+router.register("sunday-school/sessions",SundaySchoolSessionViewSet,basename="sunday-school-session",)
 
 urlpatterns = [
     path("auth/login/", login),

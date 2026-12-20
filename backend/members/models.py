@@ -45,6 +45,7 @@ class AdminAccount(models.Model):
     DEPARTMENT_ADMIN = "department_admin"
     MANAGING_DEPARTMENTS = "managing_departments"
     PASTORATE = "pastorate"
+    SUNDAY_SCHOOL_TEACHER = "sunday_school_teacher"
     CATEGORY_CHOICES = (("Children", "Children"), ("Teenager", "Teenager"), ("Youth", "Youth"), ("Adult", "Adult"))
     ROLE_CHOICES = (
         (SUPER_ADMIN, "Super Admin"),
@@ -52,6 +53,7 @@ class AdminAccount(models.Model):
         (DEPARTMENT_ADMIN, "Departmental Admin"),
         (MANAGING_DEPARTMENTS, "Managing Departments"),
         (PASTORATE, "Pastorate"),
+        (SUNDAY_SCHOOL_TEACHER, "Sunday School Teacher"),
     )
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="admin_account")
     role = models.CharField(max_length=32, choices=ROLE_CHOICES)
@@ -80,6 +82,12 @@ class AdminAccount(models.Model):
             raise ValidationError("This admin role cannot have a single department or category scope.")
         if self.role == self.PASTORATE and (self.department_id or self.category or not self.pastorate_id):
             raise ValidationError("A Pastorate Admin must be assigned to one pastorate.")
+        if self.role == self.SUNDAY_SCHOOL_TEACHER and (
+            self.department_id or self.category or self.pastorate_id
+        ):
+            raise ValidationError(
+                "A Sunday School Teacher cannot have a department, category, or pastorate scope."
+            )
 
 
 class Member(models.Model):
@@ -417,3 +425,191 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+
+class SundaySchoolClass(models.Model):
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("name", "id")
+
+    def __str__(self):
+        return self.name
+
+
+class SundaySchoolClassTeacher(models.Model):
+    sunday_school_class = models.ForeignKey(
+        SundaySchoolClass,
+        on_delete=models.CASCADE,
+        related_name="teacher_assignments",
+    )
+    teacher = models.ForeignKey(
+        AdminAccount,
+        on_delete=models.CASCADE,
+        related_name="sunday_school_assignments",
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("sunday_school_class", "teacher"),
+                name="unique_sunday_school_class_teacher",
+            ),
+        ]
+        ordering = ("sunday_school_class__name",)
+
+    def clean(self):
+        if self.teacher_id and self.teacher.role != AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            raise ValidationError(
+                "Only Sunday School Teacher accounts can be assigned to a class."
+            )
+
+    def __str__(self):
+        return f"{self.teacher.user.get_full_name()} - {self.sunday_school_class.name}"
+
+
+class SundaySchoolEnrollment(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_enrollments",
+    )
+    sunday_school_class = models.ForeignKey(
+        SundaySchoolClass,
+        on_delete=models.PROTECT,
+        related_name="enrollments",
+    )
+    enrolled_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("member",),
+                condition=Q(is_active=True),
+                name="one_active_sunday_school_class_per_member",
+            ),
+        ]
+        ordering = ("-enrolled_at",)
+
+    def __str__(self):
+        return f"{self.member} - {self.sunday_school_class.name}"
+
+class SundaySchoolSession(models.Model):
+    OPEN = "open"
+    SUBMITTED = "submitted"
+    REOPENED = "reopened"
+
+    STATUS_CHOICES = (
+        (OPEN, "Open"),
+        (SUBMITTED, "Submitted"),
+        (REOPENED, "Reopened"),
+    )
+
+    sunday_school_class = models.ForeignKey(
+        SundaySchoolClass,
+        on_delete=models.PROTECT,
+        related_name="attendance_sessions",
+    )
+    date = models.DateField()
+    status = models.CharField(
+        max_length=16,
+        choices=STATUS_CHOICES,
+        default=OPEN,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_sessions_created",
+    )
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_sessions_submitted",
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("sunday_school_class", "date"),
+                name="unique_sunday_school_class_session_date",
+            ),
+        ]
+        ordering = ("-date", "sunday_school_class__name")
+
+    def __str__(self):
+        return f"{self.sunday_school_class.name} - {self.date}"
+
+class SundaySchoolAttendanceEntry(models.Model):
+    PRESENT = "present"
+    ABSENT = "absent"
+
+    STATUS_CHOICES = (
+        (PRESENT, "Present"),
+        (ABSENT, "Absent"),
+    )
+
+    session = models.ForeignKey(
+        SundaySchoolSession,
+        on_delete=models.CASCADE,
+        related_name="attendance_entries",
+    )
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_attendance_entries",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_attendance_entries_recorded",
+    )
+    recorded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("session", "member"),
+                name="unique_sunday_school_attendance_per_member",
+            ),
+        ]
+        ordering = ("member__first_name", "member__last_name")
+
+    def __str__(self):
+        return f"{self.member} - {self.session.date} - {self.status}"
+
+class SundaySchoolGuest(models.Model):
+    session = models.ForeignKey(
+        SundaySchoolSession,
+        on_delete=models.CASCADE,
+        related_name="guests",
+    )
+    name = models.CharField(max_length=150)
+    gender = models.CharField(
+        max_length=16,
+        choices=(("Male", "Male"), ("Female", "Female")),
+        blank=True,
+    )
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="sunday_school_guests_recorded",
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("name", "id")
+
+    def __str__(self):
+        return f"{self.name} - {self.session.date}"

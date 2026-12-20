@@ -1,4 +1,4 @@
-
+import sys
 from pathlib import Path
 import os
 from urllib.parse import quote
@@ -97,6 +97,13 @@ DATABASES = {
 }
 
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+# Use SQLite only for automated tests.
+# Normal application connections continue using Supabase PostgreSQL.
+if "test" in sys.argv:
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": ":memory:",
+    }
 
 
 # Supabase configuration

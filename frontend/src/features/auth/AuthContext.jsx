@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { getCurrentUser, login as loginRequest, logout as logoutRequest } from "./api";
 import { clearGetCache, prefetch } from "../../lib/apiClient";
-import { isSuperAdmin } from "../../lib/permissions";
+import { isSuperAdmin, isSundaySchoolTeacher } from "../../lib/permissions";
 
 const AuthContext = createContext(null);
 
@@ -16,39 +16,47 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null); 
   const [isLoading, setIsLoading] = useState(true);
   
-  const refresh = useCallback(async () => { 
-    try { 
-      const current = await getCurrentUser(); 
-      setUser(current);
-      if (current) {
-        const paths = isSuperAdmin(current)
-          ? [...PREFETCH_PATHS, "/activity-log/", "/users/"]
-          : PREFETCH_PATHS;
-        prefetch(paths).catch((error) => {
-          console.warn("Background data prefetch failed.", error);
-        });
-      }
-    } catch { 
-      setUser(null); 
-    } finally { 
-      setIsLoading(false); 
-    } }, []);
+  const refresh = useCallback(async () => {
+  try {
+    const current = await getCurrentUser();
+    setUser(current);
+
+    if (current && !isSundaySchoolTeacher(current)) {
+      const paths = isSuperAdmin(current)
+        ? [...PREFETCH_PATHS, "/activity-log/", "/users/"]
+        : PREFETCH_PATHS;
+
+      prefetch(paths).catch((error) => {
+        console.warn("Background data prefetch failed.", error);
+      });
+    }
+  } catch {
+    setUser(null);
+  } finally {
+    setIsLoading(false);
+  }
+}, []);
 
   useEffect(() => { 
     refresh(); 
   }, [refresh]);
 
-  const login = useCallback(async (email, password) => { 
-    const current = await loginRequest(email, password); 
-    setUser(current); 
+  const login = useCallback(async (email, password) => {
+  const current = await loginRequest(email, password);
+  setUser(current);
+
+  if (!isSundaySchoolTeacher(current)) {
     const paths = isSuperAdmin(current)
       ? [...PREFETCH_PATHS, "/activity-log/", "/users/"]
       : PREFETCH_PATHS;
+
     prefetch(paths).catch((error) => {
       console.warn("Background data prefetch failed.", error);
     });
-    return current;
-  }, []);
+  }
+
+  return current;
+}, []);
 
   const logout = useCallback(async () => { 
     try {

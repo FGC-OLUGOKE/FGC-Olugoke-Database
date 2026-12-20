@@ -16,6 +16,7 @@ import {
   GraduationCap,
   ChevronDown,
   ChevronUp,
+  Search,
   X,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -136,32 +137,104 @@ export default function SundaySchoolPage() {
   const [loadingClassId, setLoadingClassId] = useState(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const [classFormOpen, setClassFormOpen] = useState(false);
   const [className, setClassName] = useState("");
   const [classDescription, setClassDescription] = useState("");
   const [savingClass, setSavingClass] = useState(false);
-
-  const [teacherName, setTeacherName] = useState("");
-  const [teacherEmail, setTeacherEmail] = useState("");
-  const [teacherFormOpen, setTeacherFormOpen] = useState(false);
-  const [creatingTeacher, setCreatingTeacher] = useState(false);
-  const [selectedTeacherMemberIds, setSelectedTeacherMemberIds] = useState([]);
-  const [promotingTeacherMembers, setPromotingTeacherMembers] = useState(false);
+  const [classSetupStep, setClassSetupStep] = useState(0);
+  const [teacherDirectoryOpen, setTeacherDirectoryOpen] = useState(false);
+  const [setupClassId, setSetupClassId] = useState(null);
+  const [setupTeacherMode, setSetupTeacherMode] = useState("existing");
+  const [setupTeacherId, setSetupTeacherId] = useState("");
+  const [setupMemberId, setSetupMemberId] = useState("");
+  const [setupTeacherName, setSetupTeacherName] = useState("");
+  const [setupTeacherEmail, setSetupTeacherEmail] = useState("");
+  const [setupProcessing, setSetupProcessing] = useState(false);
 
   const [selectedTeachers, setSelectedTeachers] = useState({});
   const [selectedMembers, setSelectedMembers] = useState({});
+  const [memberSearchByClass, setMemberSearchByClass] = useState({});
+  const [enrollmentClass, setEnrollmentClass] = useState(null);
 
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [editingClass, setEditingClass] = useState(null);
   const [editClassName, setEditClassName] = useState("");
   const [editClassDescription, setEditClassDescription] = useState("");
   const [expandedClassId, setExpandedClassId] = useState(null);
+  const [managedClassId, setManagedClassId] = useState(null);
   const [classRosters, setClassRosters] = useState({});
   const [rosterLoadingId, setRosterLoadingId] = useState(null);
   const [actionLoading, setActionLoading] = useState("");
   const [teacherActionLoading, setTeacherActionLoading] = useState("");
 
   const attendanceDate = useMemo(() => getNextSunday(), []);
+
+  const availableEnrollmentMembers = useMemo(() => {
+    const enrolledMemberIds = new Set(
+      classes
+        .filter((classItem) => classItem.is_active !== false)
+        .flatMap((classItem) => classItem.active_member_ids || [])
+        .map(String),
+    );
+
+    return members.filter(
+      (member) =>
+        !member.isAdmin &&
+        !member.is_admin &&
+        !enrolledMemberIds.has(String(member.id)),
+    );
+  }, [classes, members]);
+
+  const enrollmentClassId = enrollmentClass?.id;
+  const selectedForEnrollment = enrollmentClass
+    ? selectedMembers[enrollmentClass.id] || []
+    : [];
+  const enrollmentSearch = enrollmentClass
+    ? (memberSearchByClass[enrollmentClass.id] || "").trim().toLowerCase()
+    : "";
+  const filteredEnrollmentMembers = availableEnrollmentMembers.filter(
+    (member) =>
+      `${memberName(member)} ${member.email || ""} ${
+        member.membership_id || member.membershipId || ""
+      }`
+        .toLowerCase()
+        .includes(enrollmentSearch),
+  );
+  const allVisibleEnrollmentMembersSelected =
+    filteredEnrollmentMembers.length > 0 &&
+    filteredEnrollmentMembers.every((member) =>
+      selectedForEnrollment.includes(String(member.id)),
+    );
+  const managedClass =
+    classes.find((classItem) => String(classItem.id) === String(managedClassId)) ||
+    null;
+  const managedClassTeacherIds = (managedClass?.teachers || []).map(
+    (teacher) => String(teacherId(teacher)),
+  );
+  const availableManagedTeachers = teachers.filter(
+    (teacher) => !managedClassTeacherIds.includes(String(teacher.id)),
+  );
+  const isManagedRosterExpanded =
+    managedClass && expandedClassId === managedClass.id;
+  const managedRoster = managedClass
+    ? classRosters[managedClass.id] || []
+    : [];
+  const setupClass =
+    classes.find((classItem) => String(classItem.id) === String(setupClassId)) ||
+    null;
+  const setupEligibleMembers = members.filter(
+    (member) =>
+      !member.isAdmin &&
+      !member.is_admin &&
+      member.email?.trim(),
+  );
+  const availableSetupTeachers = teachers.filter(
+    (teacher) =>
+      teacher.isActive !== false &&
+      !(setupClass?.teachers || []).some(
+        (assignedTeacher) =>
+          String(teacherId(assignedTeacher)) === String(teacher.id),
+      ),
+  );
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -260,15 +333,29 @@ export default function SundaySchoolPage() {
     setSavingClass(true);
 
     try {
-      await createSundaySchoolClass({
+      const createdClass = await createSundaySchoolClass({
         name: className.trim(),
         description: classDescription.trim(),
       });
 
-      toast.success("Sunday School class created.");
+      if (!createdClass?.id) {
+        throw new Error("The new class could not be opened for setup.");
+      }
+
+      setClasses((current) => [
+        createdClass,
+        ...current.filter(
+          (classItem) => String(classItem.id) !== String(createdClass.id),
+        ),
+      ]);
+      setSetupClassId(createdClass.id);
+      setClassSetupStep(2);
+      setSetupTeacherMode("existing");
+      setSetupTeacherId("");
+      setSetupMemberId("");
       setClassName("");
       setClassDescription("");
-      setClassFormOpen(false);
+      toast.success("Class created. Next, assign a teacher.");
       await loadDashboard();
     } catch (error) {
       toast.error(error.message || "Could not create the class.");
@@ -277,90 +364,109 @@ export default function SundaySchoolPage() {
     }
   }
 
-  async function handleCreateTeacher(event) {
+  async function handleSetupTeacher(event) {
     event.preventDefault();
 
-    if (!teacherName.trim() || !teacherEmail.trim()) {
-      toast.error("Enter the teacher's name and email address.");
+    if (!setupClassId) {
+      toast.error("Create the class before assigning a teacher.");
       return;
     }
 
-    setCreatingTeacher(true);
+    setSetupProcessing(true);
+    let teacherAccountId;
+    let teacherAccountCreated = false;
 
     try {
-      await createAdminAccount({
-        name: teacherName.trim(),
-        email: teacherEmail.trim(),
-        role: "sunday_school_teacher",
-      });
+      if (setupTeacherMode === "existing") {
+        if (!setupTeacherId) {
+          toast.error("Choose an existing teacher.");
+          return;
+        }
+        teacherAccountId = Number(setupTeacherId);
+      } else if (setupTeacherMode === "promote") {
+        if (!setupMemberId) {
+          toast.error("Choose a member to promote.");
+          return;
+        }
 
-      toast.success(
-        "Teacher account created. The temporary password will be sent by email.",
-      );
+        const account = await promoteMemberToAdmin({
+          member_id: Number(setupMemberId),
+          role: "sunday_school_teacher",
+        });
+        teacherAccountCreated = true;
+        teacherAccountId = account?.id;
+      } else {
+        if (!setupTeacherName.trim() || !setupTeacherEmail.trim()) {
+          toast.error("Enter the teacher's name and email address.");
+          return;
+        }
 
-      setTeacherName("");
-      setTeacherEmail("");
-      setTeacherFormOpen(false);
+        const account = await createAdminAccount({
+          name: setupTeacherName.trim(),
+          email: setupTeacherEmail.trim(),
+          role: "sunday_school_teacher",
+        });
+        teacherAccountCreated = true;
+        teacherAccountId = account?.id;
+      }
+
+      if (!teacherAccountId) {
+        throw new Error(
+          "The teacher account was created, but its account ID was not returned.",
+        );
+      }
+
+      try {
+        await assignSundaySchoolTeacher(
+          setupClassId,
+          Number(teacherAccountId),
+        );
+      } catch (error) {
+        if (teacherAccountCreated) {
+          await loadDashboard();
+          setSetupTeacherMode("existing");
+          setSetupTeacherId(String(teacherAccountId));
+          toast.error(
+            `Teacher account created, but could not assign it to the class: ${
+              error.message || "Please select the teacher and try again."
+            }`,
+          );
+          return;
+        }
+        throw error;
+      }
+
+      if (setupTeacherMode === "create") {
+        toast.success(
+          "Teacher created and assigned. A temporary password will be sent by email.",
+        );
+      } else if (setupTeacherMode === "promote") {
+        toast.success("Member promoted and assigned as class teacher.");
+      } else {
+        toast.success("Teacher assigned to class.");
+      }
+
       await loadDashboard();
+      setClassSetupStep(3);
     } catch (error) {
-      toast.error(error.message || "Could not create the teacher account.");
+      toast.error(error.message || "Could not assign a teacher to the class.");
     } finally {
-      setCreatingTeacher(false);
+      setSetupProcessing(false);
     }
   }
 
-  async function handlePromoteMemberToTeacher(event) {
-    event.preventDefault();
+  function closeClassSetup() {
+    if (setupProcessing || savingClass) return;
 
-    const selectedIds = selectedTeacherMemberIds.map(Number);
-    const selectedMembersList = members.filter(
-      (member) => selectedIds.includes(Number(member.id))
-    );
-
-    if (selectedMembersList.length === 0) {
-      toast.error("Select at least one member.");
-      return;
-    }
-
-    const eligibleMembers = selectedMembersList.filter(
-      (member) => !member.isAdmin && member.email?.trim()
-    );
-
-    if (eligibleMembers.length === 0) {
-      toast.error("No selected members are eligible for promotion. Members need an email and must not already have an admin account.");
-      return;
-    }
-
-    setPromotingTeacherMembers(true);
-    let successful = 0;
-    const failed = [];
-
-    try {
-      for (const member of eligibleMembers) {
-        try {
-          await promoteMemberToAdmin({
-            member_id: member.id,
-            role: "sunday_school_teacher",
-          });
-          successful++;
-        } catch (error) {
-          failed.push(`${memberName(member)}: ${error.message || "Failed"}`);
-        }
-      }
-
-      setSelectedTeacherMemberIds([]);
-      await loadDashboard();
-
-      if (successful > 0) {
-        toast.success(`${successful} member(s) promoted to Sunday School Teacher.`);
-      }
-
-      if (failed.length > 0) {
-        toast.error(`${failed.length} promotion(s) failed: ${failed.join("; ")}`);
-      }
-    } finally {
-      setPromotingTeacherMembers(false);
-    }
+    setClassSetupStep(0);
+    setSetupClassId(null);
+    setClassName("");
+    setClassDescription("");
+    setSetupTeacherMode("existing");
+    setSetupTeacherId("");
+    setSetupMemberId("");
+    setSetupTeacherName("");
+    setSetupTeacherEmail("");
   }
 
     async function handleTeacherStatusChange(teacher, shouldActivate) {
@@ -589,6 +695,15 @@ export default function SundaySchoolPage() {
       if (failed.length > 0) {
         toast.error(`${failed.length} enrollment(s) failed: ${failed.join("; ")}`);
       }
+
+      if (
+        successful > 0 &&
+        classSetupStep === 3 &&
+        String(setupClassId) === String(classItem.id)
+      ) {
+        setEnrollmentClass(null);
+        setClassSetupStep(4);
+      }
     } finally {
       setActionLoading("");
     }
@@ -686,306 +801,386 @@ export default function SundaySchoolPage() {
         </div>
       </section>
 
-      {isAdmin && (
-        <section className="space-y-5">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">
-              Sunday School Management
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Set up classes, create teacher accounts and manage member
-              assignments.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-gray-200 bg-white p-5">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#154d78]/10 p-2 text-[#154d78]">
-                  <BookOpen className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900">
-                    Class management
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    Create and maintain classes.
+      {classSetupStep > 0 && isAdmin && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !setupProcessing &&
+              !savingClass
+            ) {
+              closeClassSetup();
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="class-setup-title"
+            className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#154d78]">
+                  Sunday School setup
+                </p>
+                <h2
+                  id="class-setup-title"
+                  className="mt-1 text-lg font-semibold text-gray-900"
+                >
+                  {classSetupStep === 1
+                    ? "Create a class"
+                    : classSetupStep === 2
+                      ? "Assign a teacher"
+                      : classSetupStep === 3
+                        ? "Add members"
+                        : "Class setup complete"}
+                </h2>
+                {classSetupStep < 4 && (
+                  <p className="mt-1 text-sm text-gray-500">
+                    Step {classSetupStep} of 3
                   </p>
-                </div>
+                )}
               </div>
-
               <button
                 type="button"
-                onClick={() => setClassFormOpen((value) => !value)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+                onClick={closeClassSetup}
+                disabled={setupProcessing || savingClass}
+                aria-label="Close class setup"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
               >
-                <Plus className="h-4 w-4" />
-                {classFormOpen ? "Close form" : "Create class"}
+                <X className="h-5 w-5" />
               </button>
+            </header>
 
-              {classFormOpen && (
-                <form onSubmit={handleCreateClass} className="mt-4 space-y-3">
-                  <input
-                    value={className}
-                    onChange={(event) => setClassName(event.target.value)}
-                    placeholder="Class name"
-                    required
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78]"
-                  />
-
-                  <textarea
-                    value={classDescription}
-                    onChange={(event) =>
-                      setClassDescription(event.target.value)
-                    }
-                    placeholder="Class description (optional)"
-                    rows={3}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78]"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={savingClass}
-                    className="w-full rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50"
-                  >
-                    {savingClass ? "Creating..." : "Save class"}
-                  </button>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+              {classSetupStep === 1 && (
+                <form onSubmit={handleCreateClass} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="setup-class-name"
+                      className="mb-1.5 block text-sm font-medium text-gray-700"
+                    >
+                      Class name
+                    </label>
+                    <input
+                      id="setup-class-name"
+                      value={className}
+                      onChange={(event) => setClassName(event.target.value)}
+                      placeholder="e.g. Beginners"
+                      required
+                      autoFocus
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="setup-class-description"
+                      className="mb-1.5 block text-sm font-medium text-gray-700"
+                    >
+                      Description <span className="font-normal text-gray-400">(optional)</span>
+                    </label>
+                    <textarea
+                      id="setup-class-description"
+                      value={classDescription}
+                      onChange={(event) =>
+                        setClassDescription(event.target.value)
+                      }
+                      placeholder="Add a short description"
+                      rows={3}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      onClick={closeClassSetup}
+                      className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingClass}
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50"
+                    >
+                      {savingClass ? "Creating class..." : "Create and continue"}
+                    </button>
+                  </div>
                 </form>
               )}
-            </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-5">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#4a2969]/10 p-2 text-[#4a2969]">
-                  <GraduationCap className="h-5 w-5" />
+              {classSetupStep === 2 && setupClass && (
+                <form onSubmit={handleSetupTeacher} className="space-y-4">
+                  <div className="rounded-lg bg-gray-50 px-3 py-2.5 text-sm text-gray-700">
+                    Setting up <span className="font-semibold">{setupClass.name}</span>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {[
+                      ["existing", "Assign teacher"],
+                      ["promote", "Promote member"],
+                      ["create", "Create teacher"],
+                    ].map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={setupTeacherMode === mode}
+                        onClick={() => setSetupTeacherMode(mode)}
+                        className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition ${
+                          setupTeacherMode === mode
+                            ? "border-[#154d78] bg-[#154d78]/5 text-[#154d78]"
+                            : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {setupTeacherMode === "existing" && (
+                    <div>
+                      <label
+                        htmlFor="setup-existing-teacher"
+                        className="mb-1.5 block text-sm font-medium text-gray-700"
+                      >
+                        Available teacher
+                      </label>
+                      <select
+                        id="setup-existing-teacher"
+                        value={setupTeacherId}
+                        onChange={(event) =>
+                          setSetupTeacherId(event.target.value)
+                        }
+                        required
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
+                      >
+                        <option value="">
+                          {availableSetupTeachers.length
+                            ? "Choose a teacher"
+                            : "No available teacher accounts"}
+                        </option>
+                        {availableSetupTeachers.map((teacher) => (
+                          <option key={teacher.id} value={teacher.id}>
+                            {teacher.name} {teacher.email ? `(${teacher.email})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {availableSetupTeachers.length === 0 && (
+                        <p className="mt-2 text-xs text-gray-500">
+                          Create a teacher account or promote an existing member to continue.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {setupTeacherMode === "promote" && (
+                    <div>
+                      <label
+                        htmlFor="setup-member-teacher"
+                        className="mb-1.5 block text-sm font-medium text-gray-700"
+                      >
+                        Church member
+                      </label>
+                      <select
+                        id="setup-member-teacher"
+                        value={setupMemberId}
+                        onChange={(event) =>
+                          setSetupMemberId(event.target.value)
+                        }
+                        required
+                        disabled={setupEligibleMembers.length === 0}
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10 disabled:bg-gray-100"
+                      >
+                        <option value="">
+                          {setupEligibleMembers.length
+                            ? "Choose a member"
+                            : "No eligible members with email addresses"}
+                        </option>
+                        {setupEligibleMembers.map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {memberName(member)} · {member.email}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-2 text-xs text-gray-500">
+                        Members need an email address and cannot already have an admin account.
+                      </p>
+                    </div>
+                  )}
+
+                  {setupTeacherMode === "create" && (
+                    <div className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="setup-teacher-name"
+                          className="mb-1.5 block text-sm font-medium text-gray-700"
+                        >
+                          Teacher name
+                        </label>
+                        <input
+                          id="setup-teacher-name"
+                          value={setupTeacherName}
+                          onChange={(event) =>
+                            setSetupTeacherName(event.target.value)
+                          }
+                          placeholder="Teacher's full name"
+                          required
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="setup-teacher-email"
+                          className="mb-1.5 block text-sm font-medium text-gray-700"
+                        >
+                          Email address
+                        </label>
+                        <input
+                          id="setup-teacher-email"
+                          type="email"
+                          value={setupTeacherEmail}
+                          onChange={(event) =>
+                            setSetupTeacherEmail(event.target.value)
+                          }
+                          placeholder="teacher@example.com"
+                          required
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
+                        />
+                      </div>
+                      <p className="text-xs text-gray-500">
+                        A temporary password will be sent to this email.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap justify-between gap-2 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setClassSetupStep(3)}
+                      disabled={setupProcessing}
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      Assign later
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        setupProcessing ||
+                        (setupTeacherMode === "existing" && !setupTeacherId) ||
+                        (setupTeacherMode === "promote" && !setupMemberId) ||
+                        (setupTeacherMode === "create" &&
+                          (!setupTeacherName.trim() ||
+                            !setupTeacherEmail.trim()))
+                      }
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {setupProcessing
+                        ? "Setting up teacher..."
+                        : "Assign and continue"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {classSetupStep === 3 && setupClass && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-green-100 bg-green-50 p-4">
+                    <p className="text-sm font-semibold text-green-800">
+                      {setupClass.teachers?.length
+                        ? "Teacher assigned"
+                        : "Class created"}
+                    </p>
+                    <p className="mt-1 text-sm text-green-700">
+                      Add members now, or skip this step and do it later.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEnrollmentClass(setupClass)}
+                    disabled={Boolean(actionLoading)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    Choose class members
+                  </button>
+                  <div className="flex justify-between gap-2 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setClassSetupStep(4)}
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+                    >
+                      Skip for now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClassSetupStep(4)}
+                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+                    >
+                      Continue
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900">
-                    Teacher accounts
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    Create individual Sunday School teacher logins.
+              )}
+
+              {classSetupStep === 4 && setupClass && (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 rounded-xl border border-green-100 bg-green-50 p-4">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-700">
+                      <ClipboardCheck className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-semibold text-green-900">
+                        {setupClass.name} is ready
+                      </h3>
+                      <p className="mt-1 text-sm text-green-700">
+                        You can manage this class anytime from its card.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+                    <div className="flex justify-between gap-3 px-4 py-3 text-sm">
+                      <span className="text-gray-500">Teacher</span>
+                      <span className="text-right font-medium text-gray-900">
+                        {setupClass.teachers?.length
+                          ? setupClass.teachers.map((teacher) => teacher.name).join(", ")
+                          : "Not assigned"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3 px-4 py-3 text-sm">
+                      <span className="text-gray-500">Enrolled members</span>
+                      <span className="font-medium text-gray-900">
+                        {Number(setupClass.active_member_count ?? 0)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex justify-end border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      onClick={closeClassSetup}
+                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+                    >
+                      Finish
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {classSetupStep > 1 && !setupClass && (
+                <div className="py-8 text-center">
+                  <p className="text-sm text-gray-600">
+                    Loading the new class...
                   </p>
                 </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setTeacherFormOpen((value) => !value)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg border border-[#4a2969] px-4 py-2.5 text-sm font-semibold text-[#4a2969] hover:bg-[#4a2969]/5"
-              >
-                <UserPlus className="h-4 w-4" />
-                {teacherFormOpen ? "Close form" : "Create teacher"}
-              </button>
-
-     {teacherFormOpen && (
-                <div className="mt-4 space-y-5">
-                    <form
-  onSubmit={handlePromoteMemberToTeacher}
-  className="space-y-3"
->
-  <div>
-    <h4 className="text-sm font-semibold text-gray-800">
-      Promote existing members
-    </h4>
-    <p className="mt-1 text-xs text-gray-500">
-      Select one or more registered church members to make them Sunday School teachers.
-    </p>
-  </div>
-
-  <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-3">
-    {members.filter((member) => !member.isAdmin && member.email?.trim()).length === 0 ? (
-      <p className="text-sm text-gray-500">
-        No eligible members found. Members need an email address and must not already have an admin account.
-      </p>
-    ) : (
-      members
-        .filter((member) => !member.isAdmin && member.email?.trim())
-        .map((member) => (
-          <label
-            key={member.id}
-            className="flex cursor-pointer items-center gap-3 rounded-lg p-2 hover:bg-gray-50"
-          >
-            <input
-              type="checkbox"
-              checked={selectedTeacherMemberIds.includes(String(member.id))}
-              onChange={(event) => {
-                setSelectedTeacherMemberIds((current) =>
-                  event.target.checked
-                    ? [...current, String(member.id)]
-                    : current.filter((id) => id !== String(member.id))
-                );
-              }}
-              className="h-4 w-4 accent-[#4a2969]"
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium text-gray-800">
-                {memberName(member)}
-              </span>
-              <span className="block text-xs text-gray-500">
-                {member.email}
-                {(member.membership_id ?? member.membershipId)
-                  ? ` · ${member.membership_id ?? member.membershipId}`
-                  : ""}
-              </span>
-            </span>
-          </label>
-        ))
-    )}
-  </div>
-
-  <p className="text-xs text-gray-500">
-    {selectedTeacherMemberIds.length} member(s) selected.
-  </p>
-
-  <button
-    type="submit"
-    disabled={selectedTeacherMemberIds.length === 0 || promotingTeacherMembers}
-    className="w-full rounded-lg bg-[#4a2969] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#392052] disabled:opacity-50"
-  >
-    {promotingTeacherMembers
-      ? "Promoting members..."
-      : `Promote ${selectedTeacherMemberIds.length || ""} selected member(s)`}
-  </button>
-</form>
-<div className="flex items-center gap-3">
-                    <div className="h-px flex-1 bg-gray-200" />
-                    <span className="text-xs font-medium text-gray-400">
-                        OR
-                    </span>
-                    <div className="h-px flex-1 bg-gray-200" />
-                    </div>
-
-                    <form onSubmit={handleCreateTeacher} className="space-y-3">
-                    <div>
-                        <h4 className="text-sm font-semibold text-gray-800">
-                        Create a new teacher account
-                        </h4>
-                        <p className="mt-1 text-xs text-gray-500">
-                        Use this for someone who is not yet registered as a church member.
-                        </p>
-                    </div>
-
-                    <input
-                        value={teacherName}
-                        onChange={(event) => setTeacherName(event.target.value)}
-                        placeholder="Teacher's full name"
-                        required
-                        className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78]"
-                    />
-
-                    <input
-                        type="email"
-                        value={teacherEmail}
-                        onChange={(event) => setTeacherEmail(event.target.value)}
-                        placeholder="Teacher's email address"
-                        required
-                        className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-[#154d78]"
-                    />
-
-                    <p className="text-xs text-gray-500">
-                        The account will receive a temporary password by email.
-                    </p>
-
-                    <button
-                        type="submit"
-                        disabled={creatingTeacher}
-                        className="w-full rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50"
-                    >
-                        {creatingTeacher ? "Creating..." : "Create teacher account"}
-                    </button>
-                    </form>
-                </div>
-                )}
+              )}
             </div>
-          </div>
-
-          <div className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold text-gray-900">
-                Registered Sunday School teachers
-              </h3>
-              <span className="text-sm text-gray-500">
-                {teachers.length} {teachers.length === 1 ? "teacher" : "teachers"}
-              </span>
-            </div>
-
-            {teachers.length === 0 ? (
-              <p className="mt-3 text-sm text-gray-500">
-                No Sunday School teacher accounts have been created yet.
-              </p>
-            ) : (
-              <div className="mt-3 divide-y divide-gray-100">
-               {teachers.map((teacher) => {
-  const isActive = teacher.isActive !== false;
-
-  return (
-    <div
-      key={teacher.id}
-      className="flex flex-wrap items-center justify-between gap-3 py-3"
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-900">
-          {teacher.name}
-        </p>
-        <p className="text-xs text-gray-500">
-          {teacher.email}
-        </p>
-
-        <span
-          className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
-            isActive
-              ? "bg-green-50 text-green-700"
-              : "bg-red-50 text-[#9e263b]"
-          }`}
-        >
-          {isActive ? "Active" : "Suspended"}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {isActive ? (
-          <button
-            type="button"
-            onClick={() => handleTeacherStatusChange(teacher, false)}
-            disabled={Boolean(actionLoading) || Boolean(teacherActionLoading)}
-            className="rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
-          >
-            Suspend
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => handleTeacherStatusChange(teacher, true)}
-            disabled={Boolean(actionLoading) || Boolean(teacherActionLoading)}
-            className="rounded-lg border border-[#154d78]/20 px-3 py-2 text-xs font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
-          >
-            {teacherActionLoading === String(teacher.id)
-              ? "Reactivating..."
-              : "Reactivate"}
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => handleDeleteTeacher(teacher)}
-          disabled={Boolean(actionLoading) || Boolean(teacherActionLoading)}
-          className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  );
-})}
-              </div>
-            )}
-          </div>
-        </section>
+          </section>
+        </div>
       )}
 
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">
               {isTeacher ? "My Assigned Classes" : "Sunday School Classes"}
@@ -996,10 +1191,29 @@ export default function SundaySchoolPage() {
                 : "Select a class to record attendance."}
             </p>
           </div>
-
-          <span className="text-sm text-gray-500">
-            {classes.length} {classes.length === 1 ? "class" : "classes"}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-gray-500">
+              {classes.length} {classes.length === 1 ? "class" : "classes"}
+            </span>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setClassName("");
+                  setClassDescription("");
+                  setSetupClassId(null);
+                  setSetupTeacherMode("existing");
+                  setSetupTeacherId("");
+                  setSetupMemberId("");
+                  setClassSetupStep(1);
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60]"
+              >
+                <Plus className="h-4 w-4" />
+                Set up class
+              </button>
+            )}
+          </div>
         </div>
 
         {isLoading ? (
@@ -1027,301 +1241,199 @@ export default function SundaySchoolPage() {
                   session.date === attendanceDate,
               );
 
-              const assignedTeacherIds = (classItem.teachers || []).map(
-                (teacher) => String(teacherId(teacher)),
-              );
-
-              const availableTeachers = teachers.filter(
-                (teacher) =>
-                  !assignedTeacherIds.includes(String(teacher.id)),
-              );
-
-              const isExpanded = expandedClassId === classItem.id;
-              const roster = classRosters[classItem.id] || [];
-
               return (
                 <article
                   key={classItem.id}
-                  className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+                  className="relative rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-[#154d78]/30 hover:shadow-md"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
-                      <BookOpen className="h-5 w-5" />
-                    </div>
-
-                    {classItem.is_active === false ? (
-                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-500">
-                        Archived
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
-                        Active
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="mt-4 text-lg font-semibold text-gray-900">
-                    {classItem.name}
-                  </h3>
-
-                  {classItem.description && (
-                    <p className="mt-1 line-clamp-2 text-sm text-gray-500">
-                      {classItem.description}
-                    </p>
-                  )}
-
-                  <div className="mt-4 flex items-center gap-2 text-sm text-gray-500">
-                    <Users className="h-4 w-4" />
-                    {classItem.active_member_count ?? 0} enrolled members
-                  </div>
-
-                  <div className="mt-3 space-y-1">
-                    {(classItem.teachers || []).length === 0 ? (
-                      <p className="text-xs text-gray-400">
-                        No teachers assigned.
-                      </p>
-                    ) : (
-                      classItem.teachers.map((teacher) => (
-                        <div
-                          key={teacherId(teacher)}
-                          className="flex items-center justify-between gap-2 text-xs text-gray-600"
-                        >
-                          <span>{teacher.name}</span>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleRemoveTeacher(classItem, teacher)
-                              }
-                              disabled={Boolean(actionLoading)}
-                              title="Remove teacher"
-                              className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-[#9e263b] disabled:opacity-40"
-                            >
-                              <UserMinus className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {existingSession && (
-                    <div className="mt-3">
-                      <StatusBadge status={existingSession.status} />
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => openAttendance(classItem)}
-                    disabled={
-                      Boolean(loadingClassId) || classItem.is_active === false
-                    }
-                    className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <ClipboardCheck className="h-4 w-4" />
-                    {loadingClassId === classItem.id
-                      ? "Opening..."
-                      : existingSession
-                        ? "Continue attendance"
-                        : "Start attendance"}
-                  </button>
-
                   {isAdmin && (
-                    <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleEditClass(classItem)}
-                          disabled={Boolean(actionLoading)}
-                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => setManagedClassId(classItem.id)}
+                      aria-label={`Manage ${classItem.name}`}
+                      className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78]"
+                    />
+                  )}
 
-                        {classItem.is_active !== false ? (
-                          <button
-                            type="button"
-                            onClick={() => handleArchiveClass(classItem)}
-                            disabled={Boolean(actionLoading)}
-                            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
-                          >
-                            <Archive className="h-3.5 w-3.5" />
-                            {actionLoading === `archive-${classItem.id}`
-                              ? "Archiving..."
-                              : "Archive"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleRestoreClass(classItem)}
-                            disabled={Boolean(actionLoading)}
-                            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#154d78]/20 px-3 py-2 text-xs font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            {actionLoading === `restore-${classItem.id}`
-                              ? "Restoring..."
-                              : "Restore"}
-                          </button>
-                        )}
+                  <div
+                    className={`relative z-10 ${
+                      isAdmin ? "pointer-events-none" : ""
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
+                        <BookOpen className="h-4 w-4" />
                       </div>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-gray-900">
+                          {classItem.name}
+                        </h3>
+                        <span
+                          className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            classItem.is_active === false
+                              ? "bg-gray-100 text-gray-600"
+                              : "bg-green-50 text-green-700"
+                          }`}
+                        >
+                          {classItem.is_active === false ? "Archived" : "Active"}
+                        </span>
+                      </div>
+                    </div>
+                    </div>
 
-                      {classItem.is_active !== false && (
-                        <>
-                          <div>
-                            <label className="mb-1 block text-xs font-medium text-gray-600">
-                              Assign teacher
-                            </label>
-                            <div className="flex gap-2">
-                              <select
-                                value={selectedTeachers[classItem.id] || ""}
-                                onChange={(event) =>
-                                  setSelectedTeachers((current) => ({
-                                    ...current,
-                                    [classItem.id]: event.target.value,
-                                  }))
-                                }
-                                className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs outline-none focus:border-[#154d78]"
-                              >
-                                <option value="">Select teacher</option>
-                                {availableTeachers.map((teacher) => (
-                                  <option key={teacher.id} value={teacher.id}>
-                                    {teacher.name}
-                                  </option>
-                                ))}
-                              </select>
-
-                              <button
-                                type="button"
-                                onClick={() => handleAssignTeacher(classItem)}
-                                disabled={
-                                  !selectedTeachers[classItem.id] ||
-                                  Boolean(actionLoading)
-                                }
-                                className="rounded-lg bg-[#4a2969] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                              >
-                                Assign
-                              </button>
-                            </div>
-                          </div>
-
-                          <div>
-  <label className="mb-1 block text-xs font-medium text-gray-600">
-    Enroll members
-  </label>
-
-  <select
-    multiple
-    value={selectedMembers[classItem.id] || []}
-    onChange={(event) =>
-      setSelectedMembers((current) => ({
-        ...current,
-        [classItem.id]: Array.from(
-          event.target.selectedOptions,
-          (option) => option.value
-        ),
-      }))
-    }
-    className="h-40 w-full rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs outline-none focus:border-[#154d78]"
-  >
-    {members
-      .filter(
-        (member) =>
-          !member.isAdmin &&
-          !classes.some(
-            (existingClass) =>
-              existingClass.is_active !== false &&
-              (existingClass.active_member_ids || []).some(
-                (id) => String(id) === String(member.id)
-              )
-          )
-      )
-      .map((member) => (
-        <option key={member.id} value={String(member.id)}>
-          {memberName(member)}
-          {(member.membership_id ?? member.membershipId)
-            ? ` (${member.membership_id ?? member.membershipId})`
-            : ""}
-        </option>
-      ))}
-  </select>
-
-  <p className="mt-1 text-xs text-gray-500">
-    Hold Ctrl (Windows) while clicking to select multiple members.
-  </p>
-
-  <button
-    type="button"
-    onClick={() => handleEnrollment(classItem)}
-    disabled={
-      !(selectedMembers[classItem.id] || []).length ||
-      Boolean(actionLoading)
-    }
-    className="mt-2 w-full rounded-lg bg-[#154d78] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
-  >
-    {actionLoading === `member-${classItem.id}`
-      ? "Enrolling..."
-      : `Enroll ${(selectedMembers[classItem.id] || []).length || ""} selected member(s)`}
-  </button>
-</div>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => toggleRoster(classItem)}
-                        className="flex w-full items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                      >
-                        <span>View enrolled members</span>
-                        {isExpanded ? (
-                          <ChevronUp className="h-4 w-4" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      {isExpanded && (
-                        <div className="rounded-lg bg-gray-50 p-3">
-                          {rosterLoadingId === classItem.id ? (
-                            <p className="text-xs text-gray-500">
-                              Loading roster...
-                            </p>
-                          ) : roster.length === 0 ? (
-                            <p className="text-xs text-gray-500">
-                              No members enrolled in this class.
-                            </p>
-                          ) : (
-                            <div className="max-h-52 space-y-2 overflow-y-auto">
-                              {roster.map((enrollment) => (
-                                <div
-                                  key={enrollment.id}
-                                  className="flex items-center justify-between gap-2"
-                                >
-                                  <div>
-                                    <p className="text-xs font-medium text-gray-800">
-                                      {memberName(enrollment.member)}
-                                    </p>
-                                    <p className="text-[11px] text-gray-500">
-                                      {enrollment.member?.membershipId ||
-                                        enrollment.member?.membership_id ||
-                                        "No membership ID"}
-                                    </p>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
+                    <div className="mt-3 flex items-center justify-between gap-3 text-xs text-gray-500">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5" />
+                        {Number(classItem.active_member_count ?? 0)} enrolled
+                      </span>
+                      {existingSession && (
+                        <StatusBadge status={existingSession.status} />
                       )}
                     </div>
-                  )}
+
+                    <button
+                      type="button"
+                      onClick={() => openAttendance(classItem)}
+                      disabled={
+                        Boolean(loadingClassId) || classItem.is_active === false
+                      }
+                      className="pointer-events-auto relative mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <ClipboardCheck className="h-4 w-4" />
+                      {loadingClassId === classItem.id
+                        ? "Opening..."
+                        : existingSession
+                          ? "Continue attendance"
+                          : "Start attendance"}
+                    </button>
+                  </div>
                 </article>
               );
             })}
           </div>
         )}
       </section>
+
+      {isAdmin && (
+        <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+          <button
+            type="button"
+            onClick={() =>
+              setTeacherDirectoryOpen((isOpen) => !isOpen)
+            }
+            aria-expanded={teacherDirectoryOpen}
+            className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-gray-50 sm:px-5"
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4a2969]/10 text-[#4a2969]">
+                <GraduationCap className="h-5 w-5" />
+              </span>
+              <span>
+                <span className="block text-sm font-semibold text-gray-900">
+                  Teacher accounts
+                </span>
+                <span className="mt-0.5 block text-xs text-gray-500">
+                  {teachers.length}{" "}
+                  {teachers.length === 1 ? "teacher" : "teachers"}
+                </span>
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 text-gray-500 transition-transform ${
+                teacherDirectoryOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {teacherDirectoryOpen && (
+            <div className="border-t border-gray-100 px-4 sm:px-5">
+              {teachers.length === 0 ? (
+                <p className="py-4 text-sm text-gray-500">
+                  No Sunday School teacher accounts have been created yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {teachers.map((teacher) => {
+                    const isActive = teacher.isActive !== false;
+
+                    return (
+                      <div
+                        key={teacher.id}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-900">
+                            {teacher.name}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            {teacher.email}
+                          </p>
+                          <span
+                            className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                              isActive
+                                ? "bg-green-50 text-green-700"
+                                : "bg-red-50 text-[#9e263b]"
+                            }`}
+                          >
+                            {isActive ? "Active" : "Suspended"}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isActive ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTeacherStatusChange(teacher, false)
+                              }
+                              disabled={
+                                Boolean(actionLoading) ||
+                                Boolean(teacherActionLoading)
+                              }
+                              className="rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                            >
+                              Suspend
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTeacherStatusChange(teacher, true)
+                              }
+                              disabled={
+                                Boolean(actionLoading) ||
+                                Boolean(teacherActionLoading)
+                              }
+                              className="rounded-lg border border-[#154d78]/20 px-3 py-2 text-xs font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
+                            >
+                              {teacherActionLoading === String(teacher.id)
+                                ? "Reactivating..."
+                                : "Reactivate"}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTeacher(teacher)}
+                            disabled={
+                              Boolean(actionLoading) ||
+                              Boolean(teacherActionLoading)
+                            }
+                            className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="space-y-4">
         <div>
@@ -1363,6 +1475,514 @@ export default function SundaySchoolPage() {
           </div>
         )}
            </section>
+
+      {managedClass && isAdmin && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !actionLoading
+            ) {
+              setManagedClassId(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manage-class-title"
+            className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#154d78]">
+                  Class management
+                </p>
+                <h2
+                  id="manage-class-title"
+                  className="mt-1 truncate text-lg font-semibold text-gray-900"
+                >
+                  {managedClass.name}
+                </h2>
+                {managedClass.description && (
+                  <p className="mt-1 line-clamp-2 text-sm text-gray-500">
+                    {managedClass.description}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setManagedClassId(null)}
+                disabled={Boolean(actionLoading)}
+                aria-label="Close class management"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </header>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <section className="rounded-xl border border-[#4a2969]/15 bg-[#4a2969]/[0.04] p-4">
+                <div className="mb-3 flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#4a2969]/10 text-[#4a2969]">
+                    <GraduationCap className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900">
+                      Teachers
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      Manage who leads this class.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mb-3 space-y-2">
+                  {(managedClass.teachers || []).length === 0 ? (
+                    <p className="rounded-lg bg-white px-3 py-2 text-sm text-gray-500">
+                      No teachers assigned.
+                    </p>
+                  ) : (
+                    managedClass.teachers.map((teacher) => (
+                      <div
+                        key={teacherId(teacher)}
+                        className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2"
+                      >
+                        <span className="truncate text-sm font-medium text-gray-800">
+                          {teacher.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRemoveTeacher(managedClass, teacher)
+                          }
+                          disabled={Boolean(actionLoading)}
+                          title="Remove teacher"
+                          aria-label={`Remove ${teacher.name} from this class`}
+                          className="shrink-0 rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b] disabled:opacity-40"
+                        >
+                          <UserMinus className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {managedClass.is_active !== false && (
+                  <div className="space-y-2">
+                    <select
+                      id={`teacher-select-${managedClass.id}`}
+                      aria-label={`Select teacher for ${managedClass.name}`}
+                      value={selectedTeachers[managedClass.id] || ""}
+                      onChange={(event) =>
+                        setSelectedTeachers((current) => ({
+                          ...current,
+                          [managedClass.id]: event.target.value,
+                        }))
+                      }
+                      disabled={availableManagedTeachers.length === 0}
+                      className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-[#4a2969] focus:ring-2 focus:ring-[#4a2969]/10 disabled:cursor-not-allowed disabled:bg-gray-100"
+                    >
+                      <option value="">
+                        {availableManagedTeachers.length === 0
+                          ? "No available teachers"
+                          : "Choose a teacher"}
+                      </option>
+                      {availableManagedTeachers.map((teacher) => (
+                        <option key={teacher.id} value={teacher.id}>
+                          {teacher.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleAssignTeacher(managedClass)}
+                      disabled={
+                        !selectedTeachers[managedClass.id] ||
+                        Boolean(actionLoading) ||
+                        availableManagedTeachers.length === 0
+                      }
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#4a2969] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#392052] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      {actionLoading === `teacher-${managedClass.id}`
+                        ? "Assigning teacher..."
+                        : "Assign teacher"}
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {managedClass.is_active !== false && (
+                <button
+                  type="button"
+                  onClick={() => setEnrollmentClass(managedClass)}
+                  disabled={Boolean(actionLoading)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Add members
+                  <span className="ml-auto text-xs font-medium text-gray-500">
+                    {managedClass.active_member_count ?? 0} enrolled
+                  </span>
+                </button>
+              )}
+
+              <section className="overflow-hidden rounded-xl border border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => toggleRoster(managedClass)}
+                  aria-expanded={Boolean(isManagedRosterExpanded)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#154d78]/10 text-[#154d78]">
+                      <Users className="h-4 w-4" />
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-gray-900">
+                        Enrolled members
+                      </span>
+                      <span className="mt-0.5 block text-xs text-gray-500">
+                        {Number(managedClass.active_member_count ?? 0)}{" "}
+                        {Number(managedClass.active_member_count ?? 0) === 1
+                          ? "member"
+                          : "members"}
+                      </span>
+                    </span>
+                  </span>
+                  {isManagedRosterExpanded ? (
+                    <ChevronUp className="h-4 w-4 text-gray-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-gray-500" />
+                  )}
+                </button>
+
+                {isManagedRosterExpanded && (
+                  <div className="border-t border-gray-100">
+                    {rosterLoadingId === managedClass.id ? (
+                      <p className="px-4 py-5 text-sm text-gray-500">
+                        Loading roster...
+                      </p>
+                    ) : managedRoster.length === 0 ? (
+                      <p className="px-4 py-5 text-sm text-gray-500">
+                        No members enrolled in this class.
+                      </p>
+                    ) : (
+                      <div className="max-h-56 divide-y divide-gray-100 overflow-y-auto">
+                        {managedRoster.map((enrollment) => (
+                          <div
+                            key={enrollment.id}
+                            className="flex items-center gap-3 px-4 py-3"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#154d78]/10 text-xs font-semibold text-[#154d78]">
+                              {memberName(enrollment.member)
+                                .split(/\s+/)
+                                .slice(0, 2)
+                                .map((part) => part[0])
+                                .join("")
+                                .toUpperCase()}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-gray-900">
+                                {memberName(enrollment.member)}
+                              </span>
+                              <span className="mt-0.5 block truncate text-xs text-gray-500">
+                                {enrollment.member?.membershipId ||
+                                  enrollment.member?.membership_id ||
+                                  "No membership ID"}
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <footer className="flex flex-wrap justify-between gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const classToEdit = managedClass;
+                    setManagedClassId(null);
+                    handleEditClass(classToEdit);
+                  }}
+                  disabled={Boolean(actionLoading)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit
+                </button>
+                {managedClass.is_active !== false ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const classToArchive = managedClass;
+                      setManagedClassId(null);
+                      handleArchiveClass(classToArchive);
+                    }}
+                    disabled={Boolean(actionLoading)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <Archive className="h-4 w-4" />
+                    Archive
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const classToRestore = managedClass;
+                      setManagedClassId(null);
+                      handleRestoreClass(classToRestore);
+                    }}
+                    disabled={Boolean(actionLoading)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#154d78]/20 bg-white px-3 py-2 text-sm font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    Restore
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setManagedClassId(null)}
+                disabled={Boolean(actionLoading)}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 hover:bg-white disabled:opacity-50"
+              >
+                Done
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {enrollmentClass && isAdmin && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !actionLoading
+            ) {
+              setEnrollmentClass(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="enroll-members-title"
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#154d78]">
+                  Sunday School class
+                </p>
+                <h2
+                  id="enroll-members-title"
+                  className="mt-1 text-lg font-semibold text-gray-900"
+                >
+                  Add members to {enrollmentClass.name}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Search the member list and select everyone you want to enroll.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnrollmentClass(null)}
+                disabled={Boolean(actionLoading)}
+                aria-label="Close member selection"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </header>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-gray-600">
+                  {filteredEnrollmentMembers.length} available{" "}
+                  {filteredEnrollmentMembers.length === 1 ? "member" : "members"}
+                </p>
+                <span className="rounded-full bg-[#154d78]/10 px-3 py-1 text-xs font-semibold text-[#154d78]">
+                  {selectedForEnrollment.length} selected
+                </span>
+              </div>
+
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="search"
+                  autoFocus
+                  value={
+                    enrollmentClassId
+                      ? memberSearchByClass[enrollmentClassId] || ""
+                      : ""
+                  }
+                  onChange={(event) =>
+                    setMemberSearchByClass((current) => ({
+                      ...current,
+                      [enrollmentClass.id]: event.target.value,
+                    }))
+                  }
+                  placeholder="Search by name, email or member ID"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-10 pr-3 text-sm outline-none transition focus:border-[#154d78] focus:bg-white focus:ring-2 focus:ring-[#154d78]/10"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-600">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleEnrollmentMembersSelected}
+                    onChange={(event) => {
+                      const visibleIds = filteredEnrollmentMembers.map(
+                        (member) => String(member.id),
+                      );
+
+                      setSelectedMembers((current) => {
+                        const existing =
+                          current[enrollmentClass.id] || [];
+
+                        return {
+                          ...current,
+                          [enrollmentClass.id]: event.target.checked
+                            ? [...new Set([...existing, ...visibleIds])]
+                            : existing.filter(
+                                (id) => !visibleIds.includes(id),
+                              ),
+                        };
+                      });
+                    }}
+                    className="h-4 w-4 rounded accent-[#154d78]"
+                  />
+                  Select all shown
+                </label>
+                {selectedForEnrollment.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedMembers((current) => ({
+                        ...current,
+                        [enrollmentClass.id]: [],
+                      }))
+                    }
+                    className="text-sm font-medium text-[#9e263b] hover:underline"
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
+
+              {filteredEnrollmentMembers.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 px-4 py-10 text-center">
+                  <Users className="mx-auto h-8 w-8 text-gray-400" />
+                  <p className="mt-2 text-sm font-medium text-gray-700">
+                    {availableEnrollmentMembers.length === 0
+                      ? "No eligible members available for enrolment."
+                      : "No members match your search."}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {filteredEnrollmentMembers.map((member) => {
+                    const memberId = String(member.id);
+                    const isSelected =
+                      selectedForEnrollment.includes(memberId);
+                    const name = memberName(member);
+                    const initials = name
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((part) => part[0])
+                      .join("")
+                      .toUpperCase();
+                    const membershipId =
+                      member.membership_id ?? member.membershipId;
+
+                    return (
+                      <label
+                        key={member.id}
+                        className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${
+                          isSelected
+                            ? "border-[#154d78]/40 bg-blue-50 shadow-sm"
+                            : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(event) =>
+                            setSelectedMembers((current) => {
+                              const existing =
+                                current[enrollmentClass.id] || [];
+
+                              return {
+                                ...current,
+                                [enrollmentClass.id]: event.target.checked
+                                  ? [...existing, memberId]
+                                  : existing.filter((id) => id !== memberId),
+                              };
+                            })
+                          }
+                          className="h-4 w-4 shrink-0 rounded accent-[#154d78]"
+                        />
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#154d78]/10 text-xs font-semibold text-[#154d78]">
+                          {initials || "?"}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-gray-900">
+                            {name}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-gray-500">
+                            {membershipId ? `ID: ${membershipId}` : ""}
+                            {membershipId && member.email ? " · " : ""}
+                            {member.email ||
+                              (!membershipId ? "No additional details" : "")}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <footer className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                onClick={() => setEnrollmentClass(null)}
+                disabled={Boolean(actionLoading)}
+                className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleEnrollment(enrollmentClass)}
+                disabled={
+                  selectedForEnrollment.length === 0 ||
+                  Boolean(actionLoading)
+                }
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <UserPlus className="h-4 w-4" />
+                {actionLoading === `member-${enrollmentClass.id}`
+                  ? "Adding members..."
+                  : `Add ${selectedForEnrollment.length} member${
+                      selectedForEnrollment.length === 1 ? "" : "s"
+                    } to class`}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {editingClass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

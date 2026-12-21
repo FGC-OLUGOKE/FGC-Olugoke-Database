@@ -1,83 +1,132 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Info,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import { apiErrorMessage } from "../../lib/apiClient";
 
 const ToastContext = createContext(null);
-
-const AUTO_DISMISS_MS = 4000;
+const MAX_TOASTS = 3;
 
 const VARIANTS = {
   success: {
     icon: CheckCircle2,
-    iconClass: "text-emerald-600", // matches Badge's "success" tone
+    title: "Success",
+    iconClass: "text-emerald-600",
+    borderClass: "border-emerald-200",
+    actionClass: "text-emerald-700 hover:text-emerald-800",
+    duration: 3500,
   },
   error: {
     icon: AlertCircle,
-    iconClass: "text-[#9e263b]", // brand red
+    title: "Action failed",
+    iconClass: "text-[#9e263b]",
+    borderClass: "border-red-200",
+    actionClass: "text-[#9e263b] hover:text-red-800",
+    duration: 10000,
+  },
+  warning: {
+    icon: TriangleAlert,
+    title: "Please note",
+    iconClass: "text-amber-600",
+    borderClass: "border-amber-200",
+    actionClass: "text-amber-700 hover:text-amber-800",
+    duration: 7000,
   },
   info: {
     icon: Info,
-    iconClass: "text-[#154d78]", // brand blue
+    title: "Information",
+    iconClass: "text-[#154d78]",
+    borderClass: "border-blue-200",
+    actionClass: "text-[#154d78] hover:text-blue-800",
+    duration: 5000,
   },
 };
 
-/**
- * ToastProvider
- *
- * Wrap the app in this once (in App.jsx). Any descendant can then
- * call `useToast()` to show a brief confirmation after a UI action
- * (saving a form, confirming a delete, etc). This is UI-only
- * feedback — it doesn't call an API or persist anything; it just
- * acknowledges that the interaction happened.
- *
- * Usage:
- *   const toast = useToast();
- *   toast.success("Member added");
- *   toast.error("Something went wrong");
- */
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
   const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
   const addToast = useCallback(
-    (message, variant = "success") => {
+    (message, variant = "success", options = {}) => {
+      const text = String(message ?? "").trim();
+      if (!text) return;
+      const selectedVariant = VARIANTS[variant] ? variant : "info";
+
       const id =
         typeof crypto !== "undefined" && crypto.randomUUID
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random()}`;
+      const toast = {
+        id,
+        message: text,
+        variant: selectedVariant,
+        title: options.title ?? VARIANTS[selectedVariant].title,
+        action: options.action,
+        duration: options.duration ?? VARIANTS[selectedVariant].duration,
+      };
 
-      setToasts((prev) => [...prev, { id, message, variant }]);
-      setTimeout(() => removeToast(id), AUTO_DISMISS_MS);
+      setToasts((current) => {
+        if (
+          current.some(
+            (item) =>
+              item.variant === selectedVariant &&
+              item.title === toast.title &&
+              item.message === toast.message,
+          )
+        ) {
+          return current;
+        }
+
+        return [...current, toast].slice(-MAX_TOASTS);
+      });
     },
-    [removeToast]
+    [],
   );
 
-const value = useMemo(
-  () => ({
-    success: (message) => addToast(message, "success"),
-    error: (message) => addToast(message, "error"),
-    info: (message) => addToast(message, "info"),
-  }),
-  [addToast]
-);
+  const value = useMemo(
+    () => ({
+      success: (message, options) => addToast(message, "success", options),
+      error: (message, options) => addToast(message, "error", options),
+      apiError: (error, fallback, options) =>
+        addToast(apiErrorMessage(error, fallback), "error", options),
+      warning: (message, options) => addToast(message, "warning", options),
+      info: (message, options) => addToast(message, "info", options),
+    }),
+    [addToast],
+  );
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       {createPortal(
-        <div className="fixed bottom-4 right-4 z-[70] flex w-full max-w-sm flex-col gap-2">
+        <div
+          aria-label="Notifications"
+          className="fixed bottom-4 left-4 right-4 z-[70] flex flex-col gap-2 sm:left-auto sm:w-full sm:max-w-sm"
+        >
           {toasts.map((toast) => (
             <ToastItem
               key={toast.id}
               toast={toast}
-              onDismiss={() => removeToast(toast.id)}
+              onDismiss={removeToast}
             />
           ))}
         </div>,
-        document.body
+        document.body,
       )}
     </ToastContext.Provider>
   );
@@ -85,29 +134,64 @@ const value = useMemo(
 
 function ToastItem({ toast, onDismiss }) {
   const [visible, setVisible] = useState(false);
+  const variant = VARIANTS[toast.variant] || VARIANTS.info;
+  const Icon = variant.icon;
+  const dismiss = useCallback(
+    () => onDismiss(toast.id),
+    [onDismiss, toast.id],
+  );
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
+    const frame = requestAnimationFrame(() => setVisible(true));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
-  const { icon: Icon, iconClass } = VARIANTS[toast.variant] ?? VARIANTS.info;
+  useEffect(() => {
+    if (toast.duration === 0) return undefined;
+
+    const timeout = window.setTimeout(dismiss, toast.duration);
+    return () => window.clearTimeout(timeout);
+  }, [dismiss, toast.duration]);
 
   return (
     <div
-      className={`flex items-start gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-lg transition-all duration-200 ease-out ${
+      role={toast.variant === "error" ? "alert" : "status"}
+      aria-live={toast.variant === "error" ? "assertive" : "polite"}
+      aria-atomic="true"
+      className={`flex items-start gap-3 rounded-xl border ${variant.borderClass} bg-white p-4 shadow-lg transition-all duration-200 ease-out ${
         visible ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
       }`}
     >
-      <Icon className={`h-5 w-5 shrink-0 ${iconClass}`} strokeWidth={2} />
-      <p className="flex-1 text-sm text-gray-700">{toast.message}</p>
+      <Icon
+        className={`mt-0.5 h-5 w-5 shrink-0 ${variant.iconClass}`}
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1">
+        {toast.title && (
+          <p className="text-sm font-semibold text-gray-900">{toast.title}</p>
+        )}
+        <p className="text-sm leading-5 text-gray-700">{toast.message}</p>
+        {toast.action?.label && typeof toast.action.onClick === "function" && (
+          <button
+            type="button"
+            onClick={() => {
+              toast.action.onClick();
+              dismiss();
+            }}
+            className={`mt-2 text-sm font-semibold ${variant.actionClass}`}
+          >
+            {toast.action.label}
+          </button>
+        )}
+      </div>
       <button
         type="button"
-        onClick={onDismiss}
+        onClick={dismiss}
         aria-label="Dismiss notification"
-        className="shrink-0 text-gray-400 hover:text-gray-600"
+        className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78]"
       >
-        <X className="h-4 w-4" />
+        <X className="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
   );

@@ -184,10 +184,12 @@ class AttendanceSession(models.Model):
 
     DRAFT = "draft"
     SUBMITTED = "submitted"
+    REOPENED = "reopened"
 
     STATUS_CHOICES = (
         (DRAFT, "Draft"),
         (SUBMITTED, "Submitted"),
+        (REOPENED, "Reopened"),
     )
 
     date = models.DateField()
@@ -218,6 +220,7 @@ class AttendanceSession(models.Model):
         blank=True,
         related_name="submitted_attendance_sessions",
     )
+    reopened_until = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -504,11 +507,13 @@ class SundaySchoolSession(models.Model):
     OPEN = "open"
     SUBMITTED = "submitted"
     REOPENED = "reopened"
+    LOCKED = "locked"
 
     STATUS_CHOICES = (
         (OPEN, "Open"),
         (SUBMITTED, "Submitted"),
         (REOPENED, "Reopened"),
+        (LOCKED, "Locked"),
     )
 
     sunday_school_class = models.ForeignKey(
@@ -535,6 +540,14 @@ class SundaySchoolSession(models.Model):
         related_name="sunday_school_sessions_submitted",
     )
     submitted_at = models.DateTimeField(null=True, blank=True)
+    reopened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sunday_school_sessions_reopened",
+    )
+    reopened_until = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

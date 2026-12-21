@@ -51,8 +51,8 @@
   },
   "crons": [
     {
-      "path": "/api/health/",
-      "schedule": "0 2 * * *"
+      "path": "/api/attendance/sessions/scheduled/",
+      "schedule": "0 5 * * *"
     }
   ]
 }

@@ -1,7 +1,40 @@
 import { ATTENDANCE_TYPES } from "./attendanceConstants";
 
+export function getLagosDateTime() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    weekday: values.weekday,
+    hour: Number(values.hour),
+  };
+}
+
 export function today() {
-  return new Date().toISOString().slice(0, 10);
+  return getLagosDateTime().date;
+}
+
+export function isScheduledTypeAvailable(typeId, lagosTime = getLagosDateTime()) {
+  const scheduledWeekday = {
+    "sunday-service": "Sun",
+    "bible-study": "Tue",
+    "prayer-meeting": "Thu",
+  }[typeId];
+
+  return !scheduledWeekday || (
+    lagosTime.weekday === scheduledWeekday && lagosTime.hour >= 6
+  );
 }
 
 export function memberName(member) {

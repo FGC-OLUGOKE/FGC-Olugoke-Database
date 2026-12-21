@@ -161,11 +161,12 @@ export function submitSundaySchoolSession(sessionId) {
   );
 }
 
-export function reopenSundaySchoolSession(sessionId) {
+export function reopenSundaySchoolSession(sessionId, durationHours = 4) {
   return apiRequest(
     `${SESSIONS_URL}${encodeURIComponent(sessionId)}/reopen/`,
     {
       method: "POST",
+      body: JSON.stringify({ duration_hours: durationHours }),
     },
   );
 }

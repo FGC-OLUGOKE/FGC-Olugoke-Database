@@ -104,32 +104,12 @@ function buildSessionPayload(payload) {
   };
 }
 
-async function recordAttendance(sessionId, attendance = {}) {
-  const entries = Object.entries(attendance);
-
-  for (const [memberId, status] of entries) {
-    await apiRequest(`${BASE_URL}${sessionId}/entries/`, {
-      method: "POST",
-      body: JSON.stringify({
-        member_id: Number(memberId),
-        status: status === "not-recorded" ? "not_recorded" : status,
-      }),
-    });
-  }
-}
-
-async function recordGuests(sessionId, guests = []) {
-  for (const guest of guests) {
-    if (!guest.name?.trim()) continue;
-
-    await apiRequest(`${BASE_URL}${sessionId}/guests/`, {
-      method: "POST",
-      body: JSON.stringify({
-        full_name: guest.name.trim(),
-        notes: guest.notes || "",
-      }),
-    });
-  }
+function buildSavePayload(payload) {
+  return {
+    ...buildSessionPayload(payload),
+    attendance: payload.attendance || {},
+    unregisteredAttendees: payload.unregisteredAttendees || [],
+  };
 }
 
 export async function getAttendanceHistory() {
@@ -167,43 +147,32 @@ export async function getSessionMembers(sessionId, search = "") {
 export async function createAttendanceSession(payload) {
   const session = await apiRequest(BASE_URL, {
     method: "POST",
-    body: JSON.stringify(buildSessionPayload(payload)),
+    body: JSON.stringify(buildSavePayload(payload)),
   });
-
-  const sessionId = session.id;
-
-  await recordAttendance(sessionId, payload.attendance);
-  await recordGuests(sessionId, payload.unregisteredAttendees);
 
   clearGetCache();
 
-  return getAttendanceSession(sessionId);
+  return getAttendanceSession(session.id);
 }
 
 export async function updateAttendanceSession(sessionId, changes) {
   const current = await getAttendanceSession(sessionId);
 
-  if (current.status === "submitted") {
-    throw new Error("Submitted attendance sessions cannot be edited.");
+  if (current.status === "submitted" || current.status === "locked") {
+    throw new Error("This attendance session is locked and cannot be edited.");
   }
 
   const updated = await apiRequest(`${BASE_URL}${sessionId}/`, {
     method: "PATCH",
-    body: JSON.stringify(buildSessionPayload({
+    body: JSON.stringify(buildSavePayload({
       ...current,
       ...changes,
     })),
   });
 
-  if (changes.attendance) {
-    await recordAttendance(sessionId, changes.attendance);
-  }
-
-
-
   clearGetCache();
 
-  return normalizeSession(updated);
+  return getAttendanceSession(updated.id);
 }
 
 export async function submitAttendanceSession(sessionId) {
@@ -215,9 +184,10 @@ export async function submitAttendanceSession(sessionId) {
   return normalizeSession(session);
 }
 
-export async function reopenAttendanceSession(sessionId) {
+export async function reopenAttendanceSession(sessionId, durationHours = 4) {
   const session = await apiRequest(`${BASE_URL}${sessionId}/reopen/`, {
     method: "POST",
+    body: JSON.stringify({ duration_hours: durationHours }),
   });
 
   clearGetCache();

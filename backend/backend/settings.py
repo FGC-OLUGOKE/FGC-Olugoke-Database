@@ -14,6 +14,7 @@ load_dotenv(env_path)
 
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-change-me")
 DEBUG = os.getenv("DEBUG", "True") == "True"
+CRON_SECRET = os.getenv("CRON_SECRET", "")
 
 
 def env_list(name, default=""):

@@ -2,21 +2,28 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import InlineLoadError from "../../components/ui/InlineLoadError";
 import LoadingState from "../../components/ui/LoadingState";
 import { useToast } from "../../components/ui/ToastProvider";
-import { getCached } from "../../lib/apiClient";
+import { apiErrorMessage, clearGetCache, getCached } from "../../lib/apiClient";
 import { getScopedMembers } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthContext";
 import { getMembers } from "../members/api";
 import {
   createAttendanceSession,
   getAttendanceHistory,
+  submitAttendanceSession,
   updateAttendanceSession,
 } from "./api";
 import AttendanceLanding from "./component/AttendanceLanding";
 import AttendanceSessionView from "./component/AttendanceSessionView";
 import { ATTENDANCE_TYPES } from "./attendanceConstants";
-import { labelForType, memberName, today } from "./attendanceUtils";
+import {
+  isScheduledTypeAvailable,
+  labelForType,
+  memberName,
+  today,
+} from "./attendanceUtils";
 
 export default function AttendancePage() {
   const toast = useToast();
@@ -36,6 +43,7 @@ export default function AttendancePage() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
+  const [historyLoadError, setHistoryLoadError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [savedSessions, setSavedSessions] = useState([]);
   const [editingSessionId, setEditingSessionId] = useState(null);
@@ -59,8 +67,15 @@ export default function AttendancePage() {
         if (Array.isArray(memberData) && memberData.length) setMembers(memberData);
         if (Array.isArray(attendanceSessions)) setSavedSessions(attendanceSessions);
       })
-      .catch(() => {
-        if (mounted) toast.error("Attendance history could not be loaded. Local records are still available.");
+      .catch((error) => {
+        if (mounted) {
+          setHistoryLoadError(
+            apiErrorMessage(
+              error,
+              "Attendance history could not be loaded. Local records are still available.",
+            ),
+          );
+        }
       })
       .finally(() => {
         if (mounted) {
@@ -72,7 +87,27 @@ export default function AttendancePage() {
     return () => {
       mounted = false;
     };
-  }, [toast]);
+  }, []);
+
+  async function reloadHistory() {
+    setIsLoading(true);
+
+    try {
+      const attendanceSessions = await getAttendanceHistory();
+      if (Array.isArray(attendanceSessions)) setSavedSessions(attendanceSessions);
+      setHistoryLoadError("");
+    } catch (error) {
+      setHistoryLoadError(
+        apiErrorMessage(
+          error,
+          "Attendance history could not be loaded. Local records are still available.",
+        ),
+      );
+    } finally {
+      setIsLoading(false);
+      setIsHistoryLoaded(true);
+    }
+  }
 
   useEffect(() => {
     if (!editId || !savedSessions.length) return;
@@ -131,16 +166,58 @@ export default function AttendancePage() {
   };
 }, [attendance, scopedMembers.length, unregistered.length]);
 
-  function openType(typeId) {
+  async function openType(typeId) {
+    if (!isHistoryLoaded) {
+      toast.warning("Attendance history is still loading. Please try again shortly.");
+      return;
+    }
+
+    let currentSessions;
+    try {
+      clearGetCache();
+      currentSessions = await getAttendanceHistory();
+      setSavedSessions(currentSessions);
+      setHistoryLoadError("");
+    } catch (error) {
+      setHistoryLoadError(
+        apiErrorMessage(error, "Attendance history could not be refreshed."),
+      );
+      return;
+    }
+
+    const initialCheckpoint =
+      typeId === "sunday-service" ? "pre-sermon" : "single";
+    const existingSession = currentSessions.find(
+      (session) =>
+        session.type === typeId &&
+        (session.checkpoint || "single") === initialCheckpoint &&
+        session.date === today(),
+    );
+
     setSelectedType(typeId);
-    setCheckpoint(typeId === "sunday-service" ? "pre-sermon" : "single");
+    setCheckpoint(initialCheckpoint);
     setDate(today());
-    setAttendance({});
-    setUnregistered([]);
+    setAttendance(existingSession?.attendance || {});
+    setUnregistered(existingSession?.unregisteredAttendees || []);
     setSearch("");
     setCategoryFilter("");
-    setEditingSessionId(null);
-    setSessionStatus("draft");
+    setEditingSessionId(existingSession?.id || null);
+    setSessionStatus(existingSession?.status || "draft");
+  }
+
+  function changeCheckpoint(nextCheckpoint) {
+    const existingSession = savedSessions.find(
+      (session) =>
+        session.type === "sunday-service" &&
+        (session.checkpoint || "single") === nextCheckpoint &&
+        session.date === date,
+    );
+
+    setCheckpoint(nextCheckpoint);
+    setAttendance(existingSession?.attendance || {});
+    setUnregistered(existingSession?.unregisteredAttendees || []);
+    setEditingSessionId(existingSession?.id || null);
+    setSessionStatus(existingSession?.status || "draft");
   }
 
   function setMemberStatus(memberId, status) {
@@ -162,14 +239,35 @@ export default function AttendancePage() {
     if (!selectedType || isSaving) return;
 
     if (!isHistoryLoaded) {
-      toast.error("Attendance history is still loading. Please try again shortly.");
+      toast.warning("Attendance history is still loading. Please try again shortly.");
       return;
     }
-    const selectedDate = new Date(`${date}T00:00:00`);
-    const todayDate = new Date(`${today()}T00:00:00`);
+    if (!editingSessionId && date !== today()) {
+      toast.warning("New attendance sessions can only be recorded for today.");
+      return;
+    }
 
-    if (selectedDate > todayDate) {
-      toast.error("Attendance cannot be recorded for a future date.");
+    if (
+      !editingSessionId &&
+      !editId &&
+      !isScheduledTypeAvailable(selectedType)
+    ) {
+      toast.warning("This attendance session is only available on its scheduled day, from 6:00 AM Nigeria time.");
+      return;
+    }
+
+    if (
+      !editingSessionId &&
+      !editId &&
+      selectedType !== "special" &&
+      date !== today()
+    ) {
+      toast.warning("New routine attendance sessions can only be created for today.");
+      return;
+    }
+
+    if (sessionStatus === "submitted" || sessionStatus === "locked") {
+      toast.warning("This session is locked. Reopen it from Sessions & history before editing.");
       return;
     }
 
@@ -182,7 +280,7 @@ export default function AttendancePage() {
     );
 
     if (duplicate) {
-      toast.error("Attendance for this type, date, and checkpoint already exists.");
+      toast.warning("Attendance for this type, date, and checkpoint already exists.");
       return;
     }
 
@@ -201,21 +299,43 @@ export default function AttendancePage() {
         attendance,
         unregisteredAttendees: unregistered,
         totals,
-        status: "saved",
       };
-      const saved = editingSessionId
+      const savedDraft = editingSessionId
         ? await updateAttendanceSession(editingSessionId, payload)
         : await createAttendanceSession(payload);
 
-      setSavedSessions((current) => {
-        const withoutCurrent = current.filter((item) => String(item.id) !== String(saved.id));
-        return [saved, ...withoutCurrent];
-      });
+      setSavedSessions((current) => [
+        savedDraft,
+        ...current.filter((item) => String(item.id) !== String(savedDraft.id)),
+      ]);
+      setEditingSessionId(savedDraft.id);
+      setSessionStatus(savedDraft.status);
+
+      let submitted;
+      try {
+        submitted = await submitAttendanceSession(savedDraft.id);
+      } catch (error) {
+        setIsConfirmOpen(false);
+        toast.apiError(
+          error,
+          "Attendance was saved as a draft, but could not be submitted. You can retry.",
+        );
+        return;
+      }
+
+      setSavedSessions((current) => [
+        submitted,
+        ...current.filter((item) => String(item.id) !== String(submitted.id)),
+      ]);
       setIsConfirmOpen(false);
-      toast.success("Attendance recorded successfully.");
+      setSessionStatus(submitted.status);
+      toast.success("Attendance submitted and locked.");
       navigate("/attendance/sessions");
-    } catch {
-      toast.error("Attendance could not be saved. Try again.");
+    } catch (error) {
+      toast.apiError(
+        error,
+        "Attendance could not be submitted. Check the session status before retrying.",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -224,8 +344,24 @@ export default function AttendancePage() {
   async function saveDraft() {
     if (!selectedType || isSaving) return;
 
+    if (sessionStatus === "submitted" || sessionStatus === "locked") {
+      toast.warning("This session is locked. Reopen it from Sessions & history before editing.");
+      return;
+    }
+
     if (!isHistoryLoaded) {
-      toast.error("Attendance history is still loading. Please try again shortly.");
+      toast.warning("Attendance history is still loading. Please try again shortly.");
+      return;
+    }
+    if (!editingSessionId && date !== today()) {
+      toast.warning("New attendance sessions can only be saved for today.");
+      return;
+    }
+    if (
+      !editingSessionId &&
+      !isScheduledTypeAvailable(selectedType)
+    ) {
+      toast.warning("This attendance session is only available on its scheduled day, from 6:00 AM Nigeria time.");
       return;
     }
     setIsSaving(true);
@@ -238,16 +374,15 @@ export default function AttendancePage() {
         attendance,
         unregisteredAttendees: unregistered,
         totals,
-        status: "draft",
       };
       const saved = editingSessionId
         ? await updateAttendanceSession(editingSessionId, payload)
         : await createAttendanceSession(payload);
       setSavedSessions((current) => [saved, ...current.filter((item) => String(item.id) !== String(saved.id))]);
-      toast.success("Attendance draft saved.");
+      toast.success("Draft saved. You can continue it from Sessions & history.");
       navigate("/attendance/sessions");
-    } catch {
-      toast.error("Attendance draft could not be saved.");
+    } catch (error) {
+      toast.apiError(error, "Attendance draft could not be saved.");
     } finally {
       setIsSaving(false);
     }
@@ -268,6 +403,14 @@ export default function AttendancePage() {
   if (!selectedType) {
     return (
       <>
+        {historyLoadError && (
+          <InlineLoadError
+            title="Attendance history is unavailable"
+            message={historyLoadError}
+            onRetry={reloadHistory}
+            isRetrying={isLoading}
+          />
+        )}
         <AttendanceLanding
           attendanceTypes={ATTENDANCE_TYPES}
           onSelectType={openType}
@@ -281,13 +424,21 @@ export default function AttendancePage() {
 
   return (
     <>
+      {historyLoadError && (
+        <InlineLoadError
+          title="Attendance history is unavailable"
+          message={historyLoadError}
+          onRetry={reloadHistory}
+          isRetrying={isLoading}
+        />
+      )}
       <AttendanceSessionView
         type={type}
         checkpoint={checkpoint}
         date={date}
         onDateChange={setDate}
         onBack={() => setSelectedType(null)}
-        onCheckpointChange={setCheckpoint}
+        onCheckpointChange={changeCheckpoint}
         totals={totals}
         visibleMembers={visibleMembers}
         attendance={attendance}
@@ -306,15 +457,16 @@ export default function AttendancePage() {
         onSave={requestSaveAttendance}
         onSaveDraft={saveDraft}
         isSaving={isSaving}
-        sessionStatus={sessionStatus}
-        isEditing={Boolean(editingSessionId)}
+        sessionStatus={editingSessionId ? sessionStatus : "not_saved"}
+        reopenedUntil={editSession?.reopened_until}
+        dateLocked={Boolean(editingSessionId)}
       />
       {pageError && <Feedback>{pageError}</Feedback>}
       <ConfirmDialog
         isOpen={isConfirmOpen}
-        title={editingSessionId ? "Save attendance changes?" : "Save attendance session?"}
-        description={`This will save ${totals.present} present and ${totals.absent} absent for ${labelForType(selectedType, checkpoint)} on ${date}.`}
-        confirmLabel="Save session"
+        title="Submit and lock this attendance?"
+        description={`This will submit ${totals.present} present and ${totals.absent} absent for ${labelForType(selectedType, checkpoint)} on ${date}. You will need to reopen the session to make changes.`}
+        confirmLabel="Submit & lock"
         confirmVariant="primary"
         loadingLabel="Saving..."
         isLoading={isSaving}

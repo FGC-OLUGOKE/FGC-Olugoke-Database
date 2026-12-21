@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowLeft,
   User,
   Mail,
   ShieldCheck,
@@ -20,12 +21,15 @@ import Button from "../../components/ui/Button";
 import Avatar from "../../components/ui/Avatar";
 import PhotoUpload from "../../components/ui/PhotoUpload";
 
-import { getRoleLabel } from "../../lib/permissions";
+import {
+  getRoleLabel,
+  isSundaySchoolTeacher,
+} from "../../lib/permissions";
 
 /**
  * ProfilePage
  *
- * Personal account/profile page for the currently signed-in admin.
+ * Personal account/profile page for the currently signed-in user.
  *
  * Profile is intentionally not included in navigation.js.
  * It is accessed from the account dropdown in Navbar.
@@ -40,6 +44,7 @@ export default function ProfilePage() {
   if (!user) return null;
 
   const roleLabel = getRoleLabel(user);
+  const isTeacher = isSundaySchoolTeacher(user);
 
   const isActive = !user.status || user.status === "Active";
 
@@ -68,6 +73,16 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-5xl space-y-5 sm:space-y-6">
       {/* Page Header */}
       <div>
+        {isTeacher && (
+          <button
+            type="button"
+            onClick={() => navigate("/sunday-school")}
+            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-[#154d78]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Sunday School
+          </button>
+        )}
         <h1 className="text-xl font-semibold text-gray-900 sm:text-2xl">
           Profile
         </h1>
@@ -98,7 +113,7 @@ export default function ProfilePage() {
             <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
                 <h2 className="break-words text-lg font-semibold text-gray-900 sm:text-xl">
-                  {user.name || "Administrator"}
+                  {user.name || (isTeacher ? "Teacher" : "Administrator")}
                 </h2>
 
                 <p className="mt-0.5 break-all text-sm text-gray-500">
@@ -121,7 +136,7 @@ export default function ProfilePage() {
       <ProfileSection
         icon={User}
         title="Profile Picture"
-        description="Keep your administrator profile current."
+        description="Keep your profile current."
       >
         <div className="col-span-full">
           <PhotoUpload
@@ -161,10 +176,10 @@ export default function ProfilePage() {
         />
       </ProfileSection>
 
-      {/* Administrator Information */}
+      {/* Account Information */}
       <ProfileSection
         icon={ShieldCheck}
-        title="Administrator Information"
+        title={isTeacher ? "Account Information" : "Administrator Information"}
         description="Your role and access within the church management system."
       >
         <InfoItem
@@ -211,7 +226,7 @@ export default function ProfilePage() {
       <ProfileSection
         icon={KeyRound}
         title="Security"
-        description="Keep your administrator account secure."
+        description="Keep your account secure."
       >
         <div className="col-span-full flex flex-col gap-4 rounded-lg border border-gray-100 bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">

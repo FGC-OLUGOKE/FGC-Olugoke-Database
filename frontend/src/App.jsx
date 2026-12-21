@@ -15,7 +15,6 @@ import BirthdaysPage from "./features/birthdays/BirthdaysPage";
 import ReportsPage from "./features/reports/ReportsPage";
 import ApprovalRequestsPage from "./features/approvals/ApprovalRequestsPage";
 import AttendancePage from "./features/attendance/AttendancePage";
-import AttendanceHistoryPage from "./features/attendance/AttendanceHistoryPage";
 import AttendanceSessionsPage from "./features/attendance/AttendanceSessionsPage";
 import AttendanceHistoryDetailPage from "./features/attendance/AttendanceHistoryDetailPage";
 import SundaySchoolPage from "./features/sunday-school/SundaySchoolPage";
@@ -116,7 +115,7 @@ export default function App() {
               path="attendance/history"
               element={
                 canAccessAttendance ? (
-                  <AttendanceHistoryPage />
+                  <Navigate to="/attendance/sessions" replace />
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )

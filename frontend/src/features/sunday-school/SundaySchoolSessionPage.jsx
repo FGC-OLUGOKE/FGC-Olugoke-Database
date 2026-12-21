@@ -4,7 +4,6 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
-  ClipboardCheck,
   Plus,
   RefreshCw,
   UserRound,
@@ -12,7 +11,12 @@ import {
   X,
 } from "lucide-react";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import InlineLoadError from "../../components/ui/InlineLoadError";
+import Select from "../../components/ui/Select";
+import { apiErrorMessage } from "../../lib/apiClient";
 import { useToast } from "../../components/ui/ToastProvider";
+import { useAuth } from "../auth/AuthContext";
+import { isSuperAdmin } from "../../lib/permissions";
 import {
   addSundaySchoolGuest,
   getSundaySchoolSession,
@@ -34,18 +38,29 @@ function formatDate(value) {
   });
 }
 
+function formatLagosTime(value) {
+  if (!value) return "";
+  return new Date(value).toLocaleTimeString("en-NG", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Africa/Lagos",
+  });
+}
+
 function memberName(member) {
   return [member.first_name, member.last_name].filter(Boolean).join(" ");
 }
 
 function StatusBadge({ status }) {
   const styles = {
+    locked: "bg-gray-100 text-gray-600",
     submitted: "bg-green-50 text-green-700",
     reopened: "bg-purple-50 text-purple-700",
     open: "bg-amber-50 text-amber-700",
   };
 
   const labels = {
+    locked: "Locked",
     submitted: "Submitted",
     reopened: "Reopened",
     open: "Open",
@@ -66,10 +81,13 @@ export default function SundaySchoolSessionPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { user } = useAuth();
+  const canReopenSession = isSuperAdmin(user);
 
   const [session, setSession] = useState(null);
   const [members, setMembers] = useState([]);
   const [guests, setGuests] = useState([]);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [guestName, setGuestName] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -77,31 +95,62 @@ export default function SundaySchoolSessionPage() {
   const [isAddingGuest, setIsAddingGuest] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [reopenDurationHours, setReopenDurationHours] = useState("4");
 
-  const isSubmitted = session?.status === "submitted";
+  const isLocked = session?.status === "locked";
+  const isSubmitted = session?.status === "submitted" || isLocked;
 
   const loadSession = useCallback(async () => {
-    setIsLoading(true);
-
     try {
-      const [sessionData, rosterData] = await Promise.all([
+      const [sessionResult, rosterResult] = await Promise.allSettled([
         getSundaySchoolSession(sessionId),
         getSundaySchoolSessionRoster(sessionId),
       ]);
 
-      setSession(sessionData);
-      setMembers(rosterData.members || []);
-      setGuests(sessionData.guests || []);
+      const errors = [];
+
+      if (sessionResult.status === "fulfilled") {
+        setSession(sessionResult.value);
+        setGuests(sessionResult.value.guests || []);
+      } else {
+        setSession(null);
+        errors.push(
+          apiErrorMessage(
+            sessionResult.reason,
+            "The attendance session could not be loaded.",
+          ),
+        );
+      }
+
+      if (rosterResult.status === "fulfilled") {
+        setMembers(rosterResult.value.members || []);
+      } else {
+        errors.push(
+          apiErrorMessage(
+            rosterResult.reason,
+            "The class roster could not be loaded.",
+          ),
+        );
+      }
+
+      setLoadError([...new Set(errors)].join(" "));
     } catch (error) {
-      toast.error(error.message || "Attendance session could not be loaded.");
+      setLoadError(
+        apiErrorMessage(error, "Attendance session could not be loaded."),
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [sessionId, toast]);
+  }, [sessionId]);
 
   useEffect(() => {
     loadSession();
   }, [loadSession]);
+
+  function retryLoadSession() {
+    setIsLoading(true);
+    loadSession();
+  }
 
   const totals = useMemo(() => {
     const present = members.filter(
@@ -147,7 +196,7 @@ export default function SundaySchoolSessionPage() {
         ),
       );
     } catch (error) {
-      toast.error(error.message || "Attendance could not be updated.");
+      toast.apiError(error, "Attendance could not be updated.");
     } finally {
       setSavingMemberId(null);
     }
@@ -169,7 +218,7 @@ export default function SundaySchoolSessionPage() {
       setGuestName("");
       toast.success("Guest added.");
     } catch (error) {
-      toast.error(error.message || "Guest could not be added.");
+      toast.apiError(error, "Guest could not be added.");
     } finally {
       setIsAddingGuest(false);
     }
@@ -183,7 +232,7 @@ export default function SundaySchoolSessionPage() {
       );
       toast.success("Guest removed.");
     } catch (error) {
-      toast.error(error.message || "Guest could not be removed.");
+      toast.apiError(error, "Guest could not be removed.");
     }
   }
 
@@ -197,14 +246,18 @@ export default function SundaySchoolSessionPage() {
         await submitSundaySchoolSession(sessionId);
         toast.success("Attendance submitted successfully.");
       } else {
-        await reopenSundaySchoolSession(sessionId);
-        toast.success("Attendance session reopened.");
+        await reopenSundaySchoolSession(
+          sessionId,
+          Number(reopenDurationHours),
+        );
+        toast.success(`Session reopened for ${reopenDurationHours} hour(s).`);
       }
 
       setConfirmAction(null);
+      setIsLoading(true);
       await loadSession();
     } catch (error) {
-      toast.error(error.message || "The session status could not be changed.");
+      toast.apiError(error, "The session status could not be changed.");
     } finally {
       setIsChangingStatus(false);
     }
@@ -220,8 +273,13 @@ export default function SundaySchoolSessionPage() {
 
   if (!session) {
     return (
-      <div className="rounded-xl border border-gray-200 bg-white p-8 text-center">
-        <p className="text-gray-700">This attendance session could not be found.</p>
+      <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
+        <InlineLoadError
+          title="Attendance session unavailable"
+          message={loadError || "This attendance session could not be found."}
+          onRetry={retryLoadSession}
+          isRetrying={isLoading}
+        />
         <button
           type="button"
           onClick={() => navigate("/sunday-school")}
@@ -235,6 +293,14 @@ export default function SundaySchoolSessionPage() {
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <InlineLoadError
+          title="Some attendance details are unavailable"
+          message={loadError}
+          onRetry={retryLoadSession}
+          isRetrying={isLoading}
+        />
+      )}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <button
@@ -252,6 +318,9 @@ export default function SundaySchoolSessionPage() {
 
           <p className="mt-1 text-sm text-gray-500">
             Attendance for {formatDate(session.date)}
+          </p>
+          <p className="mt-2 text-xs font-medium text-emerald-700">
+            Attendance changes and guest updates are saved automatically.
           </p>
         </div>
 
@@ -445,16 +514,24 @@ export default function SundaySchoolSessionPage() {
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-5">
         <div>
           <h2 className="font-semibold text-gray-900">
-            {isSubmitted ? "Attendance submitted" : "Finish attendance"}
+            {isLocked
+              ? "Attendance window ended"
+              : isSubmitted
+                ? "Attendance submitted"
+                : "Finish attendance"}
           </h2>
           <p className="mt-1 text-sm text-gray-500">
-            {isSubmitted
-              ? "This session is locked. Reopen it to make changes."
-              : "Submit when you have finished recording attendance."}
+            {isLocked
+              ? "This session is locked after 11:59 PM Nigeria time. Only the Super Admin can reopen it."
+              : isSubmitted
+                ? "This session is locked. Reopen it to make changes."
+              : session.status === "reopened"
+                ? `Temporarily open until ${formatLagosTime(session.reopened_until)} Nigeria time. It will lock automatically.`
+                : "Submit when you have finished recording attendance."}
           </p>
         </div>
 
-        {isSubmitted ? (
+        {isSubmitted && canReopenSession ? (
           <button
             type="button"
             onClick={() => setConfirmAction("reopen")}
@@ -462,7 +539,7 @@ export default function SundaySchoolSessionPage() {
           >
             Reopen session
           </button>
-        ) : (
+        ) : !isSubmitted ? (
           <button
             type="button"
             onClick={() => setConfirmAction("submit")}
@@ -471,7 +548,7 @@ export default function SundaySchoolSessionPage() {
             <Check className="h-4 w-4" />
             Submit attendance
           </button>
-        )}
+        ) : null}
       </section>
 
       <ConfirmDialog
@@ -484,17 +561,34 @@ export default function SundaySchoolSessionPage() {
         description={
           confirmAction === "submit"
             ? "Submitting will lock this session and prevent further changes."
-            : "Reopening will allow attendance changes again, subject to your permissions."
+            : `This session will be editable for ${reopenDurationHours} hour(s), then it will lock again.`
         }
         confirmLabel={
-          confirmAction === "submit" ? "Submit attendance" : "Reopen session"
+          confirmAction === "submit"
+            ? "Submit attendance"
+            : `Reopen for ${reopenDurationHours}h`
         }
         confirmVariant="primary"
         loadingLabel="Please wait..."
         isLoading={isChangingStatus}
         onConfirm={handleStatusChange}
         onCancel={() => setConfirmAction(null)}
-      />
+      >
+        {confirmAction === "reopen" && (
+          <div className="mt-4">
+            <Select
+              label="Reopen duration"
+              value={reopenDurationHours}
+              onChange={(event) => setReopenDurationHours(event.target.value)}
+              options={[
+                { value: "1", label: "1 hour" },
+                { value: "4", label: "4 hours (recommended)" },
+                { value: "24", label: "24 hours" },
+              ]}
+            />
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

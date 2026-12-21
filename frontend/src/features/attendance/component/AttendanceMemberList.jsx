@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import Pagination from "../../../components/ui/Pagination";
-import { Check, Search, UserPlus, Users, X } from "lucide-react";
+import { Check, ChevronDown, Search, UserPlus, Users, X } from "lucide-react";
 import Button from "../../../components/ui/Button";
 import EmptyState from "../../../components/ui/EmptyState";
 import Input from "../../../components/ui/Input";
@@ -24,6 +24,7 @@ export default function AttendanceMemberList({
     onRemoveUnregistered,
 }) {
     const [currentPage, setCurrentPage] = useState(1);
+    const [guestEntryOpen, setGuestEntryOpen] = useState(false);
     const pageSize = 10;
 
     useEffect(() => {
@@ -34,6 +35,13 @@ export default function AttendanceMemberList({
         (currentPage - 1) * pageSize,
         currentPage * pageSize
     );
+
+    function addGuest() {
+        if (!newAttendee.trim()) return;
+        onAddUnregistered();
+        setGuestEntryOpen(true);
+    }
+
     return (
         <div>
             <div className="grid grid-cols-1 gap-3 border-b border-gray-100 pb-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_13rem] lg:items-end">
@@ -145,60 +153,87 @@ export default function AttendanceMemberList({
                 onNext={() => setCurrentPage((page) => page + 1)}
             />
 
-            {/* Unregistered attendee */}
-            <div className="mt-6 rounded-xl border border-dashed border-[#154d78]/30 bg-[#154d78]/5 p-4">
-                <div className="flex items-center gap-2 text-sm font-medium text-gray-900">
-                    <UserPlus className="h-4 w-4 text-[#154d78]" />
-                    Record Unregistered Attendee
-                </div>
-
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                    <Input
-                        placeholder="Attendee name"
-                        value={newAttendee}
-                        onChange={(event) =>
-                            onNewAttendeeChange(event.target.value)
-                        }
-                        onKeyDown={(event) =>
-                            event.key === "Enter" &&
-                            onAddUnregistered()
-                        }
-                    />
-
-                    <Button
-                        type="button"
-                        onClick={onAddUnregistered}
-                    >
-                        <UserPlus className="h-4 w-4" />
-                        Add present
-                    </Button>
-                </div>
-
-                {unregistered.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                        {unregistered.map((attendee) => (
-                            <span
-                                key={attendee.id}
-                                className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm"
-                            >
-                                {attendee.name}
-
-                                <button
-                                    type="button"
-                                    aria-label={`Remove ${attendee.name}`}
-                                    onClick={() =>
-                                        onRemoveUnregistered(
-                                            attendee.id
-                                        )
-                                    }
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
+            <section className="mt-5 overflow-hidden rounded-xl border border-gray-200">
+                <button
+                    type="button"
+                    onClick={() => setGuestEntryOpen((isOpen) => !isOpen)}
+                    aria-expanded={guestEntryOpen}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50"
+                >
+                    <span className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#154d78]/10 text-[#154d78]">
+                            <UserPlus className="h-4 w-4" />
+                        </span>
+                        <span>
+                            <span className="block text-sm font-semibold text-gray-900">
+                                Add an unregistered attendee
                             </span>
-                        ))}
+                            <span className="mt-0.5 block text-xs text-gray-500">
+                                {unregistered.length
+                                    ? `${unregistered.length} added as present`
+                                    : "For guests not listed in the member directory"}
+                            </span>
+                        </span>
+                    </span>
+                    <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-gray-500 transition-transform ${
+                            guestEntryOpen ? "rotate-180" : ""
+                        }`}
+                    />
+                </button>
+
+                {guestEntryOpen && (
+                    <div className="space-y-3 border-t border-gray-100 bg-gray-50/60 p-4">
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                            <Input
+                                aria-label="Unregistered attendee name"
+                                placeholder="Enter attendee name"
+                                value={newAttendee}
+                                onChange={(event) =>
+                                    onNewAttendeeChange(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        addGuest();
+                                    }
+                                }}
+                            />
+                            <Button
+                                type="button"
+                                onClick={addGuest}
+                                disabled={!newAttendee.trim()}
+                            >
+                                <UserPlus className="h-4 w-4" />
+                                Add as present
+                            </Button>
+                        </div>
+
+                        {unregistered.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {unregistered.map((attendee) => (
+                                    <span
+                                        key={attendee.id}
+                                        className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700"
+                                    >
+                                        {attendee.name}
+                                        <button
+                                            type="button"
+                                            aria-label={`Remove ${attendee.name}`}
+                                            onClick={() =>
+                                                onRemoveUnregistered(attendee.id)
+                                            }
+                                            className="rounded p-0.5 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b]"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
-            </div>
+            </section>
         </div>
     );
 }

@@ -1,11 +1,11 @@
 ﻿
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   BookOpen,
   CalendarDays,
   ClipboardCheck,
-  LogOut,
   RefreshCw,
   Users,
   Plus,
@@ -22,6 +22,9 @@ import {
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../../components/ui/ToastProvider";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import InlineLoadError from "../../components/ui/InlineLoadError";
+import { apiErrorMessage } from "../../lib/apiClient";
+import useEscapeKey from "../../hooks/useEscapeKey";
 import { isSundaySchoolTeacher, isSuperAdmin } from "../../lib/permissions";
 import {
   createSundaySchoolSession,
@@ -51,28 +54,33 @@ function toList(data) {
   return [];
 }
 
-function getLagosDate() {
+function getLagosClock() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Lagos",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    hourCycle: "h23",
   }).formatToParts(new Date());
 
   const values = Object.fromEntries(
     parts.map(({ type, value }) => [type, value]),
   );
 
-  return `${values.year}-${values.month}-${values.day}`;
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    weekday: values.weekday,
+    hour: Number(values.hour),
+  };
 }
 
-function getNextSunday() {
-  const date = new Date(`${getLagosDate()}T12:00:00Z`);
-  const daysUntilSunday = (7 - date.getUTCDay()) % 7;
-
-  date.setUTCDate(date.getUTCDate() + daysUntilSunday);
-
-  return date.toISOString().slice(0, 10);
+function getSundayDate(date) {
+  const sunday = new Date(`${date}T12:00:00Z`);
+  const daysUntilSunday = (7 - sunday.getUTCDay()) % 7;
+  sunday.setUTCDate(sunday.getUTCDate() + daysUntilSunday);
+  return sunday.toISOString().slice(0, 10);
 }
 
 function formatDate(value) {
@@ -87,6 +95,7 @@ function formatDate(value) {
 }
 
 function getStatusLabel(status) {
+  if (status === "locked") return "Locked";
   if (status === "submitted") return "Submitted";
   if (status === "reopened") return "Reopened";
   return "Open";
@@ -94,6 +103,7 @@ function getStatusLabel(status) {
 
 function StatusBadge({ status }) {
   const styles = {
+    locked: "bg-gray-100 text-gray-600",
     submitted: "bg-green-50 text-green-700",
     reopened: "bg-purple-50 text-purple-700",
     open: "bg-amber-50 text-amber-700",
@@ -122,7 +132,7 @@ function teacherId(teacher) {
 }
 
 export default function SundaySchoolPage() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -134,8 +144,8 @@ export default function SundaySchoolPage() {
   const [teachers, setTeachers] = useState([]);
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
   const [loadingClassId, setLoadingClassId] = useState(null);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [className, setClassName] = useState("");
   const [classDescription, setClassDescription] = useState("");
@@ -163,10 +173,50 @@ export default function SundaySchoolPage() {
   const [managedClassId, setManagedClassId] = useState(null);
   const [classRosters, setClassRosters] = useState({});
   const [rosterLoadingId, setRosterLoadingId] = useState(null);
+  const [rosterModalClassId, setRosterModalClassId] = useState(null);
+  const [rosterModalError, setRosterModalError] = useState("");
+  const [rosterSearch, setRosterSearch] = useState("");
+  const rosterSearchInputRef = useRef(null);
   const [actionLoading, setActionLoading] = useState("");
   const [teacherActionLoading, setTeacherActionLoading] = useState("");
+  const [lagosClock, setLagosClock] = useState(getLagosClock);
 
-  const attendanceDate = useMemo(() => getNextSunday(), []);
+  const attendanceDate = getSundayDate(lagosClock.date);
+  const attendanceWindowOpen =
+    lagosClock.weekday === "Sun" && lagosClock.hour >= 6;
+
+  const closeRosterModal = useCallback(() => {
+    setRosterModalClassId(null);
+    setRosterModalError("");
+    setRosterSearch("");
+  }, []);
+
+  useEscapeKey(closeRosterModal, Boolean(rosterModalClassId));
+
+  useEffect(() => {
+    if (!rosterModalClassId) return undefined;
+
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const frame = requestAnimationFrame(() => {
+      rosterSearchInputRef.current?.focus();
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
+  }, [rosterModalClassId]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLagosClock(getLagosClock());
+    }, 30_000);
+
+    return () => window.clearInterval(timer);
+  }, []);
 
   const availableEnrollmentMembers = useMemo(() => {
     const enrolledMemberIds = new Set(
@@ -218,6 +268,27 @@ export default function SundaySchoolPage() {
   const managedRoster = managedClass
     ? classRosters[managedClass.id] || []
     : [];
+  const rosterModalClass =
+    classes.find(
+      (classItem) => String(classItem.id) === String(rosterModalClassId),
+    ) || null;
+  const rosterModalMembers = rosterModalClass
+    ? classRosters[rosterModalClass.id] || []
+    : [];
+  const rosterModalMemberCount = rosterModalClass
+    ? Object.prototype.hasOwnProperty.call(classRosters, rosterModalClass.id)
+      ? rosterModalMembers.length
+      : Number(rosterModalClass.active_member_count ?? 0)
+    : 0;
+  const filteredRosterMembers = rosterModalMembers.filter((enrollment) =>
+    `${memberName(enrollment.member)} ${
+      enrollment.member?.membership_id ||
+      enrollment.member?.membershipId ||
+      ""
+    }`
+      .toLowerCase()
+      .includes(rosterSearch.trim().toLowerCase()),
+  );
   const setupClass =
     classes.find((classItem) => String(classItem.id) === String(setupClassId)) ||
     null;
@@ -249,34 +320,55 @@ export default function SundaySchoolPage() {
         requests.push(getUsers(), getMembers());
       }
 
-      const results = await Promise.all(requests);
+      const results = await Promise.allSettled(requests);
+      const failures = [];
+      const getLoadedList = (result, label) => {
+        if (result.status === "fulfilled") return toList(result.value);
 
-      setClasses(toList(results[0]));
-      setSessions(toList(results[1]));
+        failures.push(
+          `${label}: ${apiErrorMessage(result.reason, `${label} could not be loaded.`)}`,
+        );
+        return null;
+      };
+
+      const loadedClasses = getLoadedList(results[0], "Classes");
+      const loadedSessions = getLoadedList(results[1], "Attendance sessions");
+
+      if (loadedClasses) setClasses(loadedClasses);
+      if (loadedSessions) setSessions(loadedSessions);
 
       if (isAdmin) {
-        setTeachers(
-          toList(results[2]).filter(
+        const loadedTeachers = getLoadedList(results[2], "Teachers");
+        const loadedMembers = getLoadedList(results[3], "Members");
+
+        if (loadedTeachers) setTeachers(
+          loadedTeachers.filter(
             (account) => account.role === "sunday_school_teacher",
           ),
         );
-        setMembers(toList(results[3]));
+        if (loadedMembers) setMembers(loadedMembers);
       }
+
+      setLoadErrors([...new Set(failures)]);
     } catch (error) {
-      toast.error(
-        error.message || "Sunday School information could not be loaded.",
-      );
+      setLoadErrors([
+        apiErrorMessage(error, "Sunday School information could not be loaded."),
+      ]);
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin, toast]);
+  }, [isAdmin]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
   async function openAttendance(classItem) {
-    if (loadingClassId || classItem.is_active === false) return;
+    if (
+      loadingClassId ||
+      classItem.is_active === false ||
+      !attendanceWindowOpen
+    ) return;
 
     setLoadingClassId(classItem.id);
 
@@ -300,25 +392,9 @@ export default function SundaySchoolPage() {
 
       navigate(`/sunday-school/sessions/${session.id}`);
     } catch (error) {
-      toast.error(
-        error.message || "The attendance session could not be opened.",
-      );
+      toast.apiError(error, "The attendance session could not be opened.");
     } finally {
       setLoadingClassId(null);
-    }
-  }
-
-  async function handleLogout() {
-    if (isLoggingOut) return;
-
-    setIsLoggingOut(true);
-
-    try {
-      await logout();
-      navigate("/", { replace: true });
-    } catch {
-      toast.error("Logout failed. Please try again.");
-      setIsLoggingOut(false);
     }
   }
 
@@ -326,7 +402,7 @@ export default function SundaySchoolPage() {
     event.preventDefault();
 
     if (!className.trim()) {
-      toast.error("Enter a class name.");
+      toast.warning("Enter a class name.");
       return;
     }
 
@@ -358,7 +434,7 @@ export default function SundaySchoolPage() {
       toast.success("Class created. Next, assign a teacher.");
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not create the class.");
+      toast.apiError(error, "Could not create the class.");
     } finally {
       setSavingClass(false);
     }
@@ -368,7 +444,7 @@ export default function SundaySchoolPage() {
     event.preventDefault();
 
     if (!setupClassId) {
-      toast.error("Create the class before assigning a teacher.");
+      toast.warning("Create the class before assigning a teacher.");
       return;
     }
 
@@ -379,13 +455,13 @@ export default function SundaySchoolPage() {
     try {
       if (setupTeacherMode === "existing") {
         if (!setupTeacherId) {
-          toast.error("Choose an existing teacher.");
+          toast.warning("Choose an existing teacher.");
           return;
         }
         teacherAccountId = Number(setupTeacherId);
       } else if (setupTeacherMode === "promote") {
         if (!setupMemberId) {
-          toast.error("Choose a member to promote.");
+          toast.warning("Choose a member to promote.");
           return;
         }
 
@@ -397,7 +473,7 @@ export default function SundaySchoolPage() {
         teacherAccountId = account?.id;
       } else {
         if (!setupTeacherName.trim() || !setupTeacherEmail.trim()) {
-          toast.error("Enter the teacher's name and email address.");
+          toast.warning("Enter the teacher's name and email address.");
           return;
         }
 
@@ -426,10 +502,12 @@ export default function SundaySchoolPage() {
           await loadDashboard();
           setSetupTeacherMode("existing");
           setSetupTeacherId(String(teacherAccountId));
-          toast.error(
-            `Teacher account created, but could not assign it to the class: ${
-              error.message || "Please select the teacher and try again."
-            }`,
+          toast.warning(
+            `Teacher account was created, but assignment failed. ${apiErrorMessage(
+              error,
+              "Please select the teacher and try again.",
+            )}`,
+            { title: "Teacher created, assignment incomplete", duration: 0 },
           );
           return;
         }
@@ -449,7 +527,7 @@ export default function SundaySchoolPage() {
       await loadDashboard();
       setClassSetupStep(3);
     } catch (error) {
-      toast.error(error.message || "Could not assign a teacher to the class.");
+      toast.apiError(error, "Could not assign a teacher to the class.");
     } finally {
       setSetupProcessing(false);
     }
@@ -471,7 +549,7 @@ export default function SundaySchoolPage() {
 
     async function handleTeacherStatusChange(teacher, shouldActivate) {
     if (!teacher.id) {
-      toast.error("Teacher account ID is unavailable.");
+      toast.warning("Teacher account ID is unavailable.");
       return;
     }
 
@@ -490,7 +568,7 @@ export default function SundaySchoolPage() {
             toast.success("Teacher account suspended.");
             await loadDashboard();
           } catch (error) {
-            toast.error(error.message || "Could not suspend teacher account.");
+            toast.apiError(error, "Could not suspend teacher account.");
           } finally {
             setActionLoading("");
           }
@@ -507,7 +585,7 @@ export default function SundaySchoolPage() {
       toast.success("Teacher account reactivated.");
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not reactivate teacher account.");
+      toast.apiError(error, "Could not reactivate teacher account.");
     } finally {
       setTeacherActionLoading("");
     }
@@ -528,7 +606,7 @@ export default function SundaySchoolPage() {
           toast.success("Teacher account deleted. Member records were preserved.");
           await loadDashboard();
         } catch (error) {
-          toast.error(error.message || "Could not delete teacher account.");
+          toast.apiError(error, "Could not delete teacher account.");
         } finally {
           setActionLoading("");
         }
@@ -550,7 +628,7 @@ export default function SundaySchoolPage() {
           setConfirmDialog(null);
           await loadDashboard();
         } catch (error) {
-          toast.error(error.message || "Could not archive this class.");
+          toast.apiError(error, "Could not archive this class.");
         } finally {
           setActionLoading("");
         }
@@ -565,7 +643,7 @@ export default function SundaySchoolPage() {
       toast.success("Class restored.");
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not restore this class.");
+      toast.apiError(error, "Could not restore this class.");
     } finally {
       setActionLoading("");
     }
@@ -581,7 +659,7 @@ export default function SundaySchoolPage() {
     event.preventDefault();
 
     if (!editingClass || !editClassName.trim()) {
-      toast.error("Class name cannot be empty.");
+      toast.warning("Class name cannot be empty.");
       return;
     }
 
@@ -597,7 +675,7 @@ export default function SundaySchoolPage() {
       setEditingClass(null);
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not update the class.");
+      toast.apiError(error, "Could not update the class.");
     } finally {
       setActionLoading("");
     }
@@ -607,7 +685,7 @@ export default function SundaySchoolPage() {
     const selectedId = selectedTeachers[classItem.id];
 
     if (!selectedId) {
-      toast.error("Select a teacher first.");
+      toast.warning("Select a teacher first.");
       return;
     }
 
@@ -624,7 +702,7 @@ export default function SundaySchoolPage() {
 
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not assign this teacher.");
+      toast.apiError(error, "Could not assign this teacher.");
     } finally {
       setActionLoading("");
     }
@@ -634,7 +712,7 @@ export default function SundaySchoolPage() {
     const id = teacherId(teacher);
 
     if (!id) {
-      toast.error("Teacher ID is unavailable.");
+      toast.warning("Teacher ID is unavailable.");
       return;
     }
 
@@ -645,7 +723,7 @@ export default function SundaySchoolPage() {
       toast.success("Teacher removed from class.");
       await loadDashboard();
     } catch (error) {
-      toast.error(error.message || "Could not remove this teacher.");
+      toast.apiError(error, "Could not remove this teacher.");
     } finally {
       setActionLoading("");
     }
@@ -655,7 +733,7 @@ export default function SundaySchoolPage() {
     const memberIds = selectedMembers[classItem.id] || [];
 
     if (memberIds.length === 0) {
-      toast.error("Select at least one member.");
+      toast.warning("Select at least one member.");
       return;
     }
 
@@ -669,7 +747,9 @@ export default function SundaySchoolPage() {
           await enrollMemberInSundaySchool(classItem.id, Number(memberId));
           successful++;
         } catch (error) {
-          failed.push(error.message || `Member ${memberId} failed`);
+          failed.push(
+            apiErrorMessage(error, `Member ${memberId} could not be enrolled.`),
+          );
         }
       }
 
@@ -708,16 +788,8 @@ export default function SundaySchoolPage() {
       setActionLoading("");
     }
   }
-  async function toggleRoster(classItem) {
-    if (expandedClassId === classItem.id) {
-      setExpandedClassId(null);
-      return;
-    }
-
-    setExpandedClassId(classItem.id);
-
+  async function loadClassRoster(classItem) {
     if (classRosters[classItem.id]) return;
-
     setRosterLoadingId(classItem.id);
 
     try {
@@ -727,10 +799,69 @@ export default function SundaySchoolPage() {
         ...current,
         [classItem.id]: toList(roster),
       }));
-    } catch (error) {
-      toast.error(error.message || "Could not load the class roster.");
     } finally {
       setRosterLoadingId(null);
+    }
+  }
+
+  async function toggleRoster(classItem) {
+    if (expandedClassId === classItem.id) {
+      setExpandedClassId(null);
+      return;
+    }
+
+    setExpandedClassId(classItem.id);
+
+    try {
+      await loadClassRoster(classItem);
+    } catch (error) {
+      toast.apiError(error, "Could not load the class roster.");
+    }
+  }
+
+  async function openRosterModal(classItem) {
+    setRosterModalClassId(classItem.id);
+    setRosterModalError("");
+    setRosterSearch("");
+
+    try {
+      await loadClassRoster(classItem);
+    } catch (error) {
+      setRosterModalError(
+        apiErrorMessage(error, "Could not load the class roster."),
+      );
+    }
+  }
+
+  async function retryRosterModal() {
+    if (!rosterModalClass) return;
+
+    setRosterModalError("");
+    try {
+      await loadClassRoster(rosterModalClass);
+    } catch (error) {
+      setRosterModalError(
+        apiErrorMessage(error, "Could not load the class roster."),
+      );
+    }
+  }
+
+  function trapRosterDialogFocus(event) {
+    if (event.key !== "Tab") return;
+
+    const focusableElements = event.currentTarget.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    const firstElement = focusableElements[0];
+    const lastElement = focusableElements[focusableElements.length - 1];
+
+    if (!firstElement || !lastElement) return;
+    if (event.shiftKey && document.activeElement === firstElement) {
+      event.preventDefault();
+      lastElement.focus();
+    } else if (!event.shiftKey && document.activeElement === lastElement) {
+      event.preventDefault();
+      firstElement.focus();
     }
   }
 
@@ -756,32 +887,16 @@ export default function SundaySchoolPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={loadDashboard}
-            disabled={isLoading}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </button>
-
-          {isTeacher && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-            >
-              <LogOut className="h-4 w-4" />
-              {isLoggingOut ? "Logging out..." : "Logout"}
-            </button>
-          )}
-        </div>
       </header>
+
+      {loadErrors.length > 0 && (
+        <InlineLoadError
+          title="Some Sunday School data is unavailable"
+          message={loadErrors.join(" ")}
+          onRetry={loadDashboard}
+          isRetrying={isLoading}
+        />
+      )}
 
       <section className="rounded-2xl bg-[#154d78] p-6 text-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -793,7 +908,9 @@ export default function SundaySchoolPage() {
               {formatDate(attendanceDate)}
             </h2>
             <p className="mt-2 text-sm text-white/80">
-              Select a class to open its attendance session.
+              {attendanceWindowOpen
+                ? "Select a class to continue its attendance session."
+                : "Sunday School attendance is available Sundays from 6:00 AM to 11:59 PM Nigeria time."}
             </p>
           </div>
 
@@ -1188,7 +1305,7 @@ export default function SundaySchoolPage() {
             <p className="mt-1 text-sm text-gray-500">
               {isAdmin
                 ? "Manage class assignments and open attendance."
-                : "Select a class to record attendance."}
+                : "View your class roster any day. Attendance recording opens Sunday at 6:00 AM."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -1244,42 +1361,54 @@ export default function SundaySchoolPage() {
               return (
                 <article
                   key={classItem.id}
-                  className="relative rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-[#154d78]/30 hover:shadow-md"
+                  className={`relative rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-[#154d78]/30 hover:shadow-md ${
+                    isTeacher ? "cursor-pointer" : ""
+                  }`}
                 >
-                  {isAdmin && (
+                  {(isAdmin || isTeacher) && (
                     <button
                       type="button"
-                      onClick={() => setManagedClassId(classItem.id)}
-                      aria-label={`Manage ${classItem.name}`}
+                      onClick={() =>
+                        isAdmin
+                          ? setManagedClassId(classItem.id)
+                          : openRosterModal(classItem)
+                      }
+                      aria-label={
+                        isAdmin
+                          ? `Manage ${classItem.name}`
+                          : `View members of ${classItem.name}`
+                      }
                       className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78]"
                     />
                   )}
 
                   <div
                     className={`relative z-10 ${
-                      isAdmin ? "pointer-events-none" : ""
+                      isAdmin || isTeacher ? "pointer-events-none" : ""
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
-                        <BookOpen className="h-4 w-4" />
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
+                          <BookOpen className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-semibold text-gray-900">
+                            {classItem.name}
+                          </h3>
+                          <span
+                            className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              classItem.is_active === false
+                                ? "bg-gray-100 text-gray-600"
+                                : "bg-green-50 text-green-700"
+                            }`}
+                          >
+                            {classItem.is_active === false
+                              ? "Archived"
+                              : "Active"}
+                          </span>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold text-gray-900">
-                          {classItem.name}
-                        </h3>
-                        <span
-                          className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                            classItem.is_active === false
-                              ? "bg-gray-100 text-gray-600"
-                              : "bg-green-50 text-green-700"
-                          }`}
-                        >
-                          {classItem.is_active === false ? "Archived" : "Active"}
-                        </span>
-                      </div>
-                    </div>
                     </div>
 
                     <div className="mt-3 flex items-center justify-between gap-3 text-xs text-gray-500">
@@ -1287,22 +1416,33 @@ export default function SundaySchoolPage() {
                         <Users className="h-3.5 w-3.5" />
                         {Number(classItem.active_member_count ?? 0)} enrolled
                       </span>
-                      {existingSession && (
-                        <StatusBadge status={existingSession.status} />
-                      )}
+                      <span className="inline-flex items-center gap-2">
+                        {isTeacher && (
+                          <span className="font-medium text-[#154d78]">
+                            View members
+                          </span>
+                        )}
+                        {existingSession && (
+                          <StatusBadge status={existingSession.status} />
+                        )}
+                      </span>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => openAttendance(classItem)}
                       disabled={
-                        Boolean(loadingClassId) || classItem.is_active === false
+                        Boolean(loadingClassId) ||
+                        classItem.is_active === false ||
+                        !attendanceWindowOpen
                       }
                       className="pointer-events-auto relative mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <ClipboardCheck className="h-4 w-4" />
                       {loadingClassId === classItem.id
                         ? "Opening..."
+                        : !attendanceWindowOpen
+                          ? "Available Sunday from 6 AM"
                         : existingSession
                           ? "Continue attendance"
                           : "Start attendance"}
@@ -1451,7 +1591,8 @@ export default function SundaySchoolPage() {
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-            {recentSessions.map((session) => (
+            {recentSessions.map((session) => {
+              return (
               <button
                 key={session.id}
                 type="button"
@@ -1471,7 +1612,8 @@ export default function SundaySchoolPage() {
 
                 <StatusBadge status={session.status} />
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
            </section>
@@ -2062,6 +2204,147 @@ export default function SundaySchoolPage() {
           }}
         />
       )}
+
+      {rosterModalClass &&
+        createPortal(
+          <div className="fixed inset-0 z-[65] flex items-end justify-center sm:items-center sm:p-4">
+            <button
+              type="button"
+              onClick={closeRosterModal}
+              aria-label="Close class roster"
+              className="absolute inset-0 bg-gray-950/50"
+            />
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="class-roster-dialog-title"
+              onKeyDown={trapRosterDialogFocus}
+              className="relative flex h-[90vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:h-auto sm:max-h-[85vh] sm:max-w-2xl sm:rounded-2xl"
+            >
+              <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-5 sm:px-6">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
+                    <Users className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#154d78]">
+                      Class roster
+                    </p>
+                    <h2
+                      id="class-roster-dialog-title"
+                      className="mt-1 truncate text-lg font-semibold text-gray-900"
+                    >
+                      {rosterModalClass.name}
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      {rosterModalMemberCount} enrolled members
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeRosterModal}
+                  aria-label="Close class roster"
+                  className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78]"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </header>
+
+              <div className="border-b border-gray-100 px-5 py-4 sm:px-6">
+                <label
+                  htmlFor="class-roster-search"
+                  className="sr-only"
+                >
+                  Search class members
+                </label>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={rosterSearchInputRef}
+                    id="class-roster-search"
+                    type="search"
+                    value={rosterSearch}
+                    onChange={(event) => setRosterSearch(event.target.value)}
+                    placeholder="Search by name or membership ID"
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-white pl-10 pr-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/15"
+                  />
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
+                {rosterLoadingId === rosterModalClass.id ? (
+                  <div
+                    className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500"
+                    role="status"
+                  >
+                    <RefreshCw
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                    Loading class members...
+                  </div>
+                ) : rosterModalError ? (
+                  <InlineLoadError
+                    title="Class members couldn't be loaded"
+                    message={rosterModalError}
+                    onRetry={retryRosterModal}
+                    isRetrying={rosterLoadingId === rosterModalClass.id}
+                  />
+                ) : rosterModalMembers.length === 0 ? (
+                  <div className="py-12 text-center">
+                    <Users className="mx-auto h-8 w-8 text-gray-300" aria-hidden="true" />
+                    <p className="mt-3 text-sm font-medium text-gray-700">
+                      No members are currently enrolled.
+                    </p>
+                  </div>
+                ) : filteredRosterMembers.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-gray-500">
+                    No members match "{rosterSearch}".
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-gray-100" aria-live="polite">
+                    {filteredRosterMembers.map((enrollment) => (
+                      <li
+                        key={enrollment.id}
+                        className="flex items-center justify-between gap-4 py-3"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-sm font-semibold text-gray-600">
+                            {memberName(enrollment.member)
+                              .split(" ")
+                              .slice(0, 2)
+                              .map((part) => part[0])
+                              .join("")
+                              .toUpperCase()}
+                          </span>
+                          <span className="truncate text-sm font-medium text-gray-900">
+                            {memberName(enrollment.member)}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-xs text-gray-500">
+                          {enrollment.member?.membershipId ||
+                            enrollment.member?.membership_id ||
+                            "No membership ID"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <footer className="border-t border-gray-100 px-5 py-3 text-xs text-gray-500 sm:px-6">
+                {rosterModalMembers.length > 0
+                  ? `Showing ${filteredRosterMembers.length} of ${rosterModalMembers.length} members`
+                  : "Membership changes are managed by the Super Admin."}
+              </footer>
+            </section>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

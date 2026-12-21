@@ -3,8 +3,7 @@ import hashlib
 import logging
 import secrets
 
-from datetime import date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 from PIL import Image, UnidentifiedImageError
 from supabase import create_client
 
@@ -25,7 +24,7 @@ from rest_framework.views import APIView
 from rest_framework import permissions, status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .models import (
     ActivityLog,
@@ -78,8 +77,56 @@ from .serializers import (
     SundaySchoolAttendanceEntrySerializer,
     SundaySchoolGuestSerializer,
 )
+from .attendance_scheduling import (
+    DEFAULT_REOPEN_DURATION_HOURS,
+    create_scheduled_attendance_sessions,
+    effective_session_status,
+    ensure_sunday_school_session,
+    is_session_editable,
+    is_sunday_school_window_open,
+    lagos_now,
+    reopen_expiry,
+)
 
 logger = logging.getLogger(__name__)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def scheduled_attendance_sessions(request):
+    cron_secret = settings.CRON_SECRET
+    authorization = request.headers.get("Authorization", "")
+    supplied_secret = authorization.removeprefix("Bearer ").strip()
+
+    if not cron_secret:
+        return Response(
+            {"detail": "The attendance scheduler is not configured."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if not secrets.compare_digest(supplied_secret, cron_secret):
+        return Response(
+            {"detail": "Invalid scheduler authorization."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    super_admin = AdminAccount.objects.filter(
+        role=AdminAccount.SUPER_ADMIN,
+    ).select_related("user").first()
+
+    if not super_admin:
+        logger.error("Scheduled attendance could not run: no Super Admin exists.")
+        return Response(
+            {"detail": "No Super Admin is available to own scheduled sessions."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return Response(
+        create_scheduled_attendance_sessions(super_admin.user),
+        status=status.HTTP_200_OK,
+    )
+
+
 def account_for(user):
     try: return user.admin_account
     except AdminAccount.DoesNotExist: return None
@@ -778,8 +825,108 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
             "audit_logs__performed_by",
         )
 
+    def _ensure_session_editable(self, session):
+        if not is_session_editable(session):
+            raise PermissionDenied(
+                "This attendance session is locked. The Super Admin must reopen it before editing."
+            )
+
+    def _save_attendance_snapshot(self, session):
+        attendance = self.request.data.get("attendance")
+        if attendance is not None:
+            if not isinstance(attendance, dict):
+                raise ValidationError({"attendance": "Attendance must be an object keyed by member ID."})
+
+            normalized_entries = {}
+            for member_id, entry_status in attendance.items():
+                try:
+                    member_id = int(member_id)
+                except (TypeError, ValueError):
+                    raise ValidationError({"attendance": "Member IDs must be valid integers."})
+
+                if entry_status not in (
+                    AttendanceEntry.PRESENT,
+                    AttendanceEntry.ABSENT,
+                    "not-recorded",
+                    "not_recorded",
+                ):
+                    raise ValidationError({"attendance": "Attendance status is invalid."})
+
+                if not Member.objects.filter(pk=member_id).exists():
+                    raise ValidationError({"attendance": f"Member {member_id} was not found."})
+
+                if entry_status in (AttendanceEntry.PRESENT, AttendanceEntry.ABSENT):
+                    normalized_entries[member_id] = entry_status
+
+            AttendanceEntry.objects.filter(session=session).exclude(
+                member_id__in=normalized_entries
+            ).delete()
+
+            for member_id, entry_status in normalized_entries.items():
+                AttendanceEntry.objects.update_or_create(
+                    session=session,
+                    member_id=member_id,
+                    defaults={
+                        "status": entry_status,
+                        "recorded_by": self.request.user,
+                    },
+                )
+
+        if "unregisteredAttendees" in self.request.data:
+            guests = self.request.data["unregisteredAttendees"]
+            if not isinstance(guests, list):
+                raise ValidationError({
+                    "unregisteredAttendees": "Guests must be provided as a list."
+                })
+
+            current_guests = {
+                str(guest.id): guest
+                for guest in AttendanceGuest.objects.filter(session=session)
+            }
+            retained_guest_ids = set()
+
+            for guest_data in guests:
+                if not isinstance(guest_data, dict):
+                    raise ValidationError({
+                        "unregisteredAttendees": "Each guest must be an object."
+                    })
+
+                full_name = str(guest_data.get("name", "")).strip()
+                if not full_name:
+                    raise ValidationError({
+                        "unregisteredAttendees": "Guest names cannot be empty."
+                    })
+
+                guest_id = guest_data.get("id")
+                guest = current_guests.get(str(guest_id)) if guest_id else None
+                if guest_id and not guest and str(guest_id).isdigit():
+                    raise ValidationError({
+                        "unregisteredAttendees": "A guest does not belong to this session."
+                    })
+
+                if guest:
+                    guest.full_name = full_name
+                    guest.notes = guest_data.get("notes", "")
+                    guest.recorded_by = self.request.user
+                    guest.save(update_fields=("full_name", "notes", "recorded_by"))
+                    retained_guest_ids.add(guest.id)
+                else:
+                    guest = AttendanceGuest.objects.create(
+                        session=session,
+                        full_name=full_name,
+                        notes=guest_data.get("notes", ""),
+                        recorded_by=self.request.user,
+                    )
+                    retained_guest_ids.add(guest.id)
+
+            AttendanceGuest.objects.filter(session=session).exclude(
+                pk__in=retained_guest_ids
+            ).delete()
+
+    @transaction.atomic
     def perform_create(self, serializer):
         session = serializer.save(created_by=self.request.user)
+        self._save_attendance_snapshot(session)
 
         AttendanceAuditLog.objects.create(
             session=session,
@@ -787,13 +934,10 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
             action=AttendanceAuditLog.CREATED,
         )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         session = self.get_object()
-
-        if session.status == AttendanceSession.SUBMITTED:
-            raise PermissionDenied(
-                "This session is submitted. Reopen it before making changes."
-            )
+        self._ensure_session_editable(session)
 
         old_values = {
             "date": str(session.date),
@@ -804,6 +948,7 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
         }
 
         session = serializer.save()
+        self._save_attendance_snapshot(session)
 
         AttendanceAuditLog.objects.create(
             session=session,
@@ -823,10 +968,7 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
         )
 
     def perform_destroy(self, instance):
-        if instance.status == AttendanceSession.SUBMITTED:
-            raise PermissionDenied(
-                "Submitted sessions cannot be deleted."
-            )
+        self._ensure_session_editable(instance)
 
         instance.delete()
 
@@ -896,12 +1038,7 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="entries")
     def record_entry(self, request, pk=None):
         session = self.get_object()
-
-        if session.status == AttendanceSession.SUBMITTED:
-            return Response(
-                {"detail": "Reopen this session before editing attendance."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        self._ensure_session_editable(session)
 
         member_id = request.data.get("member_id")
         entry_status = request.data.get("status")
@@ -976,12 +1113,7 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="guests")
     def add_guest(self, request, pk=None):
         session = self.get_object()
-
-        if session.status == AttendanceSession.SUBMITTED:
-            return Response(
-                {"detail": "Reopen this session before adding guests."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        self._ensure_session_editable(session)
 
         full_name = str(request.data.get("full_name", "")).strip()
         notes = str(request.data.get("notes", "")).strip()
@@ -1018,6 +1150,7 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",))
     def submit(self, request, pk=None):
         session = self.get_object()
+        self._ensure_session_editable(session)
 
         if session.status == AttendanceSession.SUBMITTED:
             return Response(
@@ -1026,11 +1159,16 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
             )
 
         session.status = AttendanceSession.SUBMITTED
+        session.reopened_until = None
         session.submitted_by = request.user
         session.submitted_at = timezone.now()
-        session.save(
-            update_fields=("status", "submitted_by", "submitted_at", "updated_at")
-        )
+        session.save(update_fields=(
+            "status",
+            "reopened_until",
+            "submitted_by",
+            "submitted_at",
+            "updated_at",
+        ))
 
         AttendanceAuditLog.objects.create(
             session=session,
@@ -1043,24 +1181,35 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",))
     def reopen(self, request, pk=None):
         session = self.get_object()
+        current_status = effective_session_status(session)
 
-        if session.status != AttendanceSession.SUBMITTED:
+        if current_status not in (
+            AttendanceSession.SUBMITTED,
+            "locked",
+        ):
             return Response(
-                {"detail": "Only submitted sessions can be reopened."},
+                {"detail": "Only submitted or locked sessions can be reopened."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        session.status = AttendanceSession.DRAFT
-        session.submitted_by = None
-        session.submitted_at = None
-        session.save(
-            update_fields=("status", "submitted_by", "submitted_at", "updated_at")
+        duration_hours, expires_at = reopen_expiry(
+            request.data.get(
+                "duration_hours",
+                DEFAULT_REOPEN_DURATION_HOURS,
+            )
         )
+        session.status = AttendanceSession.REOPENED
+        session.reopened_until = expires_at
+        session.save(update_fields=("status", "reopened_until", "updated_at"))
 
         AttendanceAuditLog.objects.create(
             session=session,
             performed_by=request.user,
             action=AttendanceAuditLog.REOPENED,
+            details={
+                "duration_hours": duration_hours,
+                "reopened_until": expires_at.isoformat(),
+            },
         )
 
         return Response(self.get_serializer(session).data)
@@ -1538,6 +1687,14 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
 
         return queryset.none()
 
+    @transaction.atomic
+    def perform_create(self, serializer):
+        sunday_class = serializer.save()
+        ensure_sunday_school_session(
+            sunday_class,
+            self.request.user,
+        )
+
     @action(detail=True, methods=("get",))
     def roster(self, request, pk=None):
         sunday_class = self.get_object()
@@ -1765,18 +1922,32 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
         if account.role != AdminAccount.SUNDAY_SCHOOL_TEACHER:
             return
 
-        lagos_timezone = ZoneInfo("Africa/Lagos")
-
-        deadline = datetime.combine(
-            session_date + timedelta(days=1),
-            time.min,
-            tzinfo=lagos_timezone,
-        )
-
-        if timezone.now() >= deadline:
+        local_now = lagos_now()
+        if (
+            session_date != local_now.date()
+            or not is_sunday_school_window_open(local_now)
+        ):
             raise PermissionDenied(
-                "The attendance editing period for this session has ended. "
-                "Only the Super Admin can reopen or modify it now."
+                "Sunday School attendance is available to teachers only "
+                "on Sunday from 6:00 AM until 11:59 PM Nigeria time."
+            )
+
+    def _ensure_session_editable(self, session):
+        if not is_session_editable(session):
+            raise PermissionDenied(
+                "This attendance session is locked. The Super Admin must reopen it before editing."
+            )
+
+        if session.status == SundaySchoolSession.REOPENED:
+            return
+
+        local_now = lagos_now()
+        if (
+            session.date != local_now.date()
+            or not is_sunday_school_window_open(local_now)
+        ):
+            raise PermissionDenied(
+                "Sunday School attendance can only be edited on Sunday from 6:00 AM until 11:59 PM Nigeria time."
             )
 
     def _class_roster(self, session):
@@ -1819,25 +1990,25 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
                     "You are not assigned to this Sunday School class."
                 )
 
-        serializer.save(created_by=self.request.user)
+        session, _ = ensure_sunday_school_session(
+            sunday_class,
+            self.request.user,
+        )
+        if not session:
+            raise PermissionDenied(
+                "Sunday School sessions can only be opened on Sunday "
+                "from 6:00 AM until 11:59 PM Nigeria time."
+            )
+        serializer.instance = session
 
     def perform_update(self, serializer):
         session = self.get_object()
-        self._ensure_teacher_window_open(session.date)
-
-        if session.status == SundaySchoolSession.SUBMITTED:
-            raise PermissionDenied(
-                "This session has been submitted. Reopen it before editing."
-            )
+        self._ensure_session_editable(session)
 
         serializer.save()
 
     def perform_destroy(self, instance):
-        self._ensure_teacher_window_open(instance.date)
-        if instance.status == SundaySchoolSession.SUBMITTED:
-            raise PermissionDenied(
-                "Submitted sessions cannot be deleted."
-            )
+        self._ensure_session_editable(instance)
 
         instance.delete()
 
@@ -1883,13 +2054,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="entries")
     def record_entry(self, request, pk=None):
         session = self.get_object()
-        self._ensure_teacher_window_open(session.date)    
-
-        if session.status == SundaySchoolSession.SUBMITTED:
-            return Response(
-                {"detail": "Reopen this session before editing attendance."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        self._ensure_session_editable(session)
 
         member_id = request.data.get("member_id")
         entry_status = request.data.get("status")
@@ -1937,13 +2102,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="guests")
     def add_guest(self, request, pk=None):
         session = self.get_object()
-        self._ensure_teacher_window_open(session.date)        
-
-        if session.status == SundaySchoolSession.SUBMITTED:
-            return Response(
-                {"detail": "Reopen this session before adding guests."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        self._ensure_session_editable(session)
 
         serializer = SundaySchoolGuestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1965,12 +2124,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
     )
     def remove_guest(self, request, pk=None, guest_id=None):
         session = self.get_object()
-        self._ensure_teacher_window_open(session.date)
-        if session.status == SundaySchoolSession.SUBMITTED:
-            return Response(
-                {"detail": "Reopen this session before removing guests."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        self._ensure_session_editable(session)
 
         guest = SundaySchoolGuest.objects.filter(
             pk=guest_id,
@@ -1989,7 +2143,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",))
     def submit(self, request, pk=None):
         session = self.get_object()
-        self._ensure_teacher_window_open(session.date)
+        self._ensure_session_editable(session)
         if session.status == SundaySchoolSession.SUBMITTED:
             return Response(
                 {"detail": "This session has already been submitted."},
@@ -1997,6 +2151,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
             )
 
         session.status = SundaySchoolSession.SUBMITTED
+        session.reopened_until = None
         session.submitted_by = request.user
         session.submitted_at = timezone.now()
         session.save(
@@ -2004,6 +2159,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
                 "status",
                 "submitted_by",
                 "submitted_at",
+                "reopened_until",
                 "updated_at",
             )
         )
@@ -2012,25 +2168,46 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=("post",))
     def reopen(self, request, pk=None):
-        session = self.get_object()
-        self._ensure_teacher_window_open(session.date)
+        if account_for(request.user).role != AdminAccount.SUPER_ADMIN:
+            raise PermissionDenied(
+                "Only the Super Admin can reopen a Sunday School session."
+            )
 
-        if session.status != SundaySchoolSession.SUBMITTED:
+        session = self.get_object()
+        current_status = effective_session_status(session)
+        if current_status not in (
+            SundaySchoolSession.SUBMITTED,
+            SundaySchoolSession.LOCKED,
+        ):
             return Response(
-                {"detail": "Only submitted sessions can be reopened."},
+                {"detail": "Only submitted or time-locked sessions can be reopened."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        duration_hours, expires_at = reopen_expiry(
+            request.data.get(
+                "duration_hours",
+                DEFAULT_REOPEN_DURATION_HOURS,
+            )
+        )
         session.status = SundaySchoolSession.REOPENED
-        session.submitted_by = None
-        session.submitted_at = None
+        session.reopened_by = request.user
+        session.reopened_until = expires_at
         session.save(
             update_fields=(
                 "status",
-                "submitted_by",
-                "submitted_at",
+                "reopened_by",
+                "reopened_until",
                 "updated_at",
             )
+        )
+
+        ActivityLog.objects.create(
+            admin=request.user,
+            description=(
+                f"Reopened Sunday School session for {session.sunday_school_class.name} "
+                f"on {session.date} for {duration_hours} hour(s)."
+            ),
         )
 
         return Response(SundaySchoolSessionSerializer(session).data)

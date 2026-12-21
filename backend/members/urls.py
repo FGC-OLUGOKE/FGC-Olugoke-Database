@@ -21,6 +21,7 @@ from .views import (
     change_password,
     change_profile_photo,
     confirm_password_reset,
+    scheduled_attendance_sessions,
     health,
     login,
     logout,
@@ -63,5 +64,6 @@ urlpatterns = [
     path("membership-growth/", membership_growth),
     path("activity-log/", activity_log),
     path("health/", health),
+    path("attendance/sessions/scheduled/", scheduled_attendance_sessions),
     path("", include(router.urls)),
 ]

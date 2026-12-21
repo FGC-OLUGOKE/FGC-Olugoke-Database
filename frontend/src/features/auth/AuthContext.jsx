@@ -41,6 +41,18 @@ export function AuthProvider({ children }) {
     refresh(); 
   }, [refresh]);
 
+  useEffect(() => {
+    const handleAuthFailure = () => {
+      setUser(null);
+      setIsLoading(false);
+    };
+
+    window.addEventListener("fgc:auth-failure", handleAuthFailure);
+    return () => {
+      window.removeEventListener("fgc:auth-failure", handleAuthFailure);
+    };
+  }, []);
+
   const login = useCallback(async (email, password) => {
   const current = await loginRequest(email, password);
   setUser(current);

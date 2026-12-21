@@ -10,6 +10,7 @@ from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from .models import ActivityLog, AdminAccount, Announcement, ApprovalRequest, AttendanceRecord, ChurchEvent, Department, DepartmentReport, Member, Notification, Pastorate, AttendanceSession, AttendanceEntry, AttendanceGuest, AttendanceAuditLog, SundaySchoolClass, SundaySchoolClassTeacher, SundaySchoolEnrollment, SundaySchoolSession, SundaySchoolAttendanceEntry, SundaySchoolGuest
+from .attendance_scheduling import effective_session_status, lagos_now
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -426,6 +427,8 @@ class AttendanceAuditLogSerializer(serializers.ModelSerializer):
         )
 
 class AttendanceSessionSerializer(serializers.ModelSerializer):
+    status = serializers.SerializerMethodField()
+    reopened_until = serializers.DateTimeField(read_only=True)
     entries = AttendanceEntrySerializer(many=True, read_only=True)
     guests = AttendanceGuestSerializer(many=True, read_only=True)
     audit_logs = AttendanceAuditLogSerializer(many=True, read_only=True)
@@ -449,6 +452,7 @@ class AttendanceSessionSerializer(serializers.ModelSerializer):
             "title",
             "notes",
             "status",
+            "reopened_until",
             "entries",
             "guests",
             "audit_logs",
@@ -471,6 +475,17 @@ class AttendanceSessionSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = getattr(self, "instance", None)
+        if instance:
+            immutable_fields = (
+                ("date", instance.date),
+                ("service_type", instance.service_type),
+                ("stage", instance.stage),
+            )
+            for field, current_value in immutable_fields:
+                if attrs.get(field, current_value) != current_value:
+                    raise serializers.ValidationError({
+                        field: "An attendance session's date, type, and stage cannot be changed after creation."
+                    })
 
         service_type = attrs.get(
             "service_type",
@@ -486,6 +501,35 @@ class AttendanceSessionSerializer(serializers.ModelSerializer):
         )
 
         title = (title or "").strip()
+
+        if not instance:
+            local_now = lagos_now()
+            session_date = attrs.get("date")
+
+            if session_date != local_now.date():
+                raise serializers.ValidationError({
+                    "date": "Attendance sessions can only be created on their scheduled date."
+                })
+
+            if local_now.hour < 6:
+                raise serializers.ValidationError({
+                    "date": "Attendance sessions open at 6:00 AM Nigeria time."
+                })
+
+            scheduled_weekdays = {
+                AttendanceSession.SUNDAY: 6,
+                AttendanceSession.TUESDAY: 1,
+                AttendanceSession.THURSDAY: 3,
+            }
+            if service_type in scheduled_weekdays:
+                if local_now.hour < 6:
+                    raise serializers.ValidationError({
+                        "date": "Attendance sessions open at 6:00 AM Nigeria time."
+                    })
+                if session_date.weekday() != scheduled_weekdays[service_type]:
+                    raise serializers.ValidationError({
+                        "date": "This attendance type can only be created on its scheduled day."
+                    })
 
         if service_type == AttendanceSession.SUNDAY:
             if stage not in (
@@ -519,6 +563,9 @@ class AttendanceSessionSerializer(serializers.ModelSerializer):
         attrs["title"] = title
 
         return attrs
+
+    def get_status(self, obj):
+        return effective_session_status(obj)
 
         
 class ChurchEventSerializer(serializers.ModelSerializer):
@@ -677,6 +724,8 @@ class SundaySchoolGuestSerializer(serializers.ModelSerializer):
 
 
 class SundaySchoolSessionSerializer(serializers.ModelSerializer):
+    status = serializers.SerializerMethodField()
+    reopened_until = serializers.DateTimeField(read_only=True)
     class_id = serializers.PrimaryKeyRelatedField(
         source="sunday_school_class",
         queryset=SundaySchoolClass.objects.all(),
@@ -699,6 +748,10 @@ class SundaySchoolSessionSerializer(serializers.ModelSerializer):
         source="submitted_by.get_full_name",
         read_only=True,
     )
+    reopened_by_name = serializers.CharField(
+        source="reopened_by.get_full_name",
+        read_only=True,
+    )
 
     class Meta:
         model = SundaySchoolSession
@@ -714,7 +767,9 @@ class SundaySchoolSessionSerializer(serializers.ModelSerializer):
             "created_by_name",
             "submitted_by",
             "submitted_by_name",
+            "reopened_by_name",
             "submitted_at",
+            "reopened_until",
             "created_at",
             "updated_at",
         )
@@ -740,6 +795,11 @@ class SundaySchoolSessionSerializer(serializers.ModelSerializer):
             instance.date if instance else None,
         )
 
+        if instance and session_date != instance.date:
+            raise serializers.ValidationError({
+                "date": "An attendance session cannot be moved to another date."
+            })
+
         if instance and new_class != instance.sunday_school_class:
             raise serializers.ValidationError({
                 "class_id": "An attendance session cannot be moved to another class."
@@ -751,19 +811,18 @@ class SundaySchoolSessionSerializer(serializers.ModelSerializer):
             })
 
         if new_class and session_date:
-            existing_session = SundaySchoolSession.objects.filter(
-                sunday_school_class=new_class,
-                date=session_date,
-            )
-
-            if instance:
-                existing_session = existing_session.exclude(
-                    pk=instance.pk
-                )
-
-            if existing_session.exists():
-                raise serializers.ValidationError({
-                    "date": "An attendance session already exists for this class and date."
-                })
+            if not instance:
+                local_now = lagos_now()
+                if session_date != local_now.date() or session_date.weekday() != 6:
+                    raise serializers.ValidationError({
+                        "date": "Sunday School sessions can only be created for the current Sunday."
+                    })
+                if local_now.hour < 6:
+                    raise serializers.ValidationError({
+                        "date": "Sunday School attendance opens at 6:00 AM Nigeria time."
+                    })
 
         return attrs
+
+    def get_status(self, obj):
+        return effective_session_status(obj)

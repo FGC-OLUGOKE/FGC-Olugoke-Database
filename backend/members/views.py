@@ -11,6 +11,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
+from django.utils.dateparse import parse_date
 from django.utils.http import urlsafe_base64_encode
 from django.utils import timezone
 from django.core.mail import send_mail
@@ -36,6 +37,7 @@ from .models import (
     AttendanceEntry,
     AttendanceGuest,
     AttendanceAuditLog,
+    AttendanceFollowUp,
     Category,
     ChurchEvent,
     Department,
@@ -302,6 +304,119 @@ class MemberViewSet(viewsets.ModelViewSet):
         if account.role == AdminAccount.CATEGORY_ADMIN:
             return queryset.filter(category=account.category)
         return queryset.filter(departments__in=assigned_departments(account)).distinct()
+
+    @action(detail=True, methods=("get",), url_path="attendance")
+    def attendance(self, request, pk=None):
+        member = self.get_object()
+        month_value = request.query_params.get("month")
+        if month_value:
+            try:
+                month_start = parse_date(f"{month_value}-01")
+            except ValueError:
+                month_start = None
+            if not month_start or month_start.strftime("%Y-%m") != month_value:
+                return Response(
+                    {"detail": "month must use YYYY-MM format."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            month_start = lagos_now().date().replace(day=1)
+
+        next_month = month_start.replace(day=28) + timedelta(days=4)
+        month_end = next_month.replace(day=1) - timedelta(days=1)
+
+        church_sessions = AttendanceSession.objects.filter(
+            date__range=(month_start, month_end),
+        ).order_by("date", "service_type", "stage").prefetch_related(
+            Prefetch(
+                "entries",
+                queryset=AttendanceEntry.objects.filter(member=member),
+            ),
+        )
+        church_records = []
+        for session in church_sessions:
+            entry = next(iter(session.entries.all()), None)
+            church_records.append(
+                {
+                    "id": session.id,
+                    "date": session.date,
+                    "service_type": session.service_type,
+                    "stage": session.stage,
+                    "title": session.title,
+                    "session_status": session.status,
+                    "effective_status": effective_session_status(session),
+                    "attendance_status": entry.status if entry else "not_recorded",
+                }
+            )
+
+        account = account_for(request.user)
+        sunday_school_available = account.role == AdminAccount.SUPER_ADMIN
+        sunday_school_records = []
+        if sunday_school_available:
+            enrollments = list(
+                SundaySchoolEnrollment.objects.filter(
+                    member=member,
+                    enrolled_at__date__lte=month_end,
+                )
+                .filter(
+                    Q(ended_at__isnull=True)
+                    | Q(ended_at__date__gte=month_start)
+                )
+                .select_related("sunday_school_class")
+            )
+            class_ids = {enrollment.sunday_school_class_id for enrollment in enrollments}
+
+            sessions = SundaySchoolSession.objects.filter(
+                date__range=(month_start, month_end),
+                sunday_school_class_id__in=class_ids,
+            ).order_by("date", "sunday_school_class__name").select_related(
+                "sunday_school_class",
+            ).prefetch_related(
+                Prefetch(
+                    "attendance_entries",
+                    queryset=SundaySchoolAttendanceEntry.objects.filter(
+                        member=member,
+                    ),
+                ),
+            )
+
+            for session in sessions:
+                enrolled_for_session = any(
+                    enrollment.sunday_school_class_id
+                    == session.sunday_school_class_id
+                    and enrollment.enrolled_at.date() <= session.date
+                    and (
+                        enrollment.ended_at is None
+                        or enrollment.ended_at.date() >= session.date
+                    )
+                    for enrollment in enrollments
+                )
+                if not enrolled_for_session:
+                    continue
+
+                entry = next(iter(session.attendance_entries.all()), None)
+                sunday_school_records.append(
+                    {
+                        "id": session.id,
+                        "date": session.date,
+                        "class_name": session.sunday_school_class.name,
+                        "session_status": session.status,
+                        "effective_status": effective_session_status(session),
+                        "attendance_status": (
+                            entry.status if entry else "not_recorded"
+                        ),
+                    }
+                )
+
+        return Response(
+            {
+                "month": month_start.strftime("%Y-%m"),
+                "church_services": church_records,
+                "sunday_school": sunday_school_records,
+                "sunday_school_available": sunday_school_available,
+            }
+        )
+
     def create(self, request, *args, **kwargs):
         if account_for(request.user).role == AdminAccount.PASTORATE:
             return Response({"detail": "Pastorate Admins cannot create ordinary member profiles."}, status=status.HTTP_403_FORBIDDEN)
@@ -985,7 +1100,6 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
             members = members.filter(
                 Q(first_name__icontains=search)
                 | Q(last_name__icontains=search)
-                | Q(membership_id__icontains=search)
             )
 
         entries = {
@@ -1209,6 +1323,317 @@ class AttendanceSessionViewSet(viewsets.ModelViewSet):
         )
 
         return Response(self.get_serializer(session).data)
+
+
+def _follow_up_members(account):
+    members = Member.objects.all()
+    if account.role == AdminAccount.CATEGORY_ADMIN:
+        return members.filter(category=account.category)
+    return members
+
+
+def _attendance_follow_up_data(account, now=None):
+    current_time = now or timezone.now()
+    today = lagos_now(current_time).date()
+    days_since_sunday = (today.weekday() + 1) % 7 or 7
+    latest_sunday = today - timedelta(days=days_since_sunday)
+    members = list(_follow_up_members(account))
+    member_by_id = {member.id: member for member in members}
+
+    if not members:
+        return {
+            "threshold": 3,
+            "as_of": latest_sunday.isoformat(),
+            "summary": {
+                "needs_contact": 0,
+                "contacted": 0,
+                "returned": 0,
+            },
+            "cases": [],
+            "recent_contacts": [],
+        }
+
+    scoped_entries = AttendanceEntry.objects.filter(
+        member_id__in=member_by_id,
+    ).only("session_id", "member_id", "status")
+    sessions = AttendanceSession.objects.filter(
+        service_type=AttendanceSession.SUNDAY,
+        date__lte=latest_sunday,
+    ).order_by("date").prefetch_related(
+        Prefetch("entries", queryset=scoped_entries),
+    )
+
+    sessions_by_date = {}
+    for session in sessions:
+        sessions_by_date.setdefault(session.date, []).append(session)
+
+    daily_attendance = {}
+    present_dates_by_member = {}
+    for session_date, date_sessions in sessions_by_date.items():
+        if any(
+            session.status != AttendanceSession.SUBMITTED
+            and not (
+                session.status == AttendanceSession.REOPENED
+                and effective_session_status(session, current_time) == "locked"
+            )
+            for session in date_sessions
+        ):
+            daily_attendance[session_date] = None
+            continue
+
+        present_ids = set()
+        absent_ids = set()
+        for session in date_sessions:
+            for entry in session.entries.all():
+                if entry.status == AttendanceEntry.PRESENT:
+                    present_ids.add(entry.member_id)
+                    previous_present = present_dates_by_member.get(
+                        entry.member_id,
+                    )
+                    if (
+                        previous_present is None
+                        or session_date > previous_present
+                    ):
+                        present_dates_by_member[entry.member_id] = session_date
+                elif entry.status == AttendanceEntry.ABSENT:
+                    absent_ids.add(entry.member_id)
+        daily_attendance[session_date] = (present_ids, absent_ids)
+
+    def status_for(member_id, session_date):
+        daily_status = daily_attendance.get(session_date)
+        if not daily_status:
+            return None
+        present_ids, absent_ids = daily_status
+        if member_id in present_ids:
+            return AttendanceEntry.PRESENT
+        if member_id in absent_ids:
+            return AttendanceEntry.ABSENT
+        return None
+
+    required_sundays = [
+        latest_sunday - timedelta(days=7 * offset)
+        for offset in range(3)
+    ]
+    qualifying_members = [
+        member
+        for member in members
+        if all(
+            status_for(member.id, session_date) == AttendanceEntry.ABSENT
+            for session_date in required_sundays
+        )
+    ]
+
+    qualifying_ids = [member.id for member in qualifying_members]
+    recent_cutoff = current_time - timedelta(days=30)
+    follow_ups = list(
+        AttendanceFollowUp.objects.filter(
+            member_id__in=member_by_id,
+        )
+        .filter(
+            Q(member_id__in=qualifying_ids)
+            | Q(contacted_at__gte=recent_cutoff)
+        )
+        .select_related("contacted_by", "member")
+    )
+    follow_up_by_case = {
+        (follow_up.member_id, follow_up.trigger_date): follow_up
+        for follow_up in follow_ups
+    }
+
+    cases = []
+    for member in qualifying_members:
+        streak_dates = []
+        session_date = latest_sunday
+        earliest_date = min(sessions_by_date, default=latest_sunday)
+        while session_date >= earliest_date:
+            if status_for(member.id, session_date) != AttendanceEntry.ABSENT:
+                break
+            streak_dates.append(session_date)
+            session_date -= timedelta(days=7)
+
+        trigger_date = streak_dates[-3]
+        follow_up = follow_up_by_case.get((member.id, trigger_date))
+        last_attended_date = present_dates_by_member.get(member.id)
+        cases.append(
+            {
+                "member": {
+                    "id": member.id,
+                    "first_name": member.first_name,
+                    "last_name": member.last_name,
+                    "category": member.category,
+                },
+                "trigger_date": trigger_date.isoformat(),
+                "last_absent_date": latest_sunday.isoformat(),
+                "consecutive_absences": len(streak_dates),
+                "last_attended_date": (
+                    last_attended_date.isoformat()
+                    if last_attended_date
+                    else None
+                ),
+                "status": "contacted" if follow_up else "needs_contact",
+                "follow_up": (
+                    {
+                        "contacted_at": follow_up.contacted_at.isoformat(),
+                        "contacted_by": (
+                            follow_up.contacted_by.get_full_name().strip()
+                            or follow_up.contacted_by.get_username()
+                            if follow_up.contacted_by
+                            else "Former admin"
+                        ),
+                        "note": follow_up.note,
+                        "next_follow_up_date": (
+                            follow_up.next_follow_up_date.isoformat()
+                            if follow_up.next_follow_up_date
+                            else None
+                        ),
+                    }
+                    if follow_up
+                    else None
+                ),
+            }
+        )
+
+    recent_contacts = [
+        {
+            "member": {
+                "id": follow_up.member_id,
+                "first_name": follow_up.member.first_name,
+                "last_name": follow_up.member.last_name,
+                "category": follow_up.member.category,
+            },
+            "trigger_date": follow_up.trigger_date.isoformat(),
+            "contacted_at": follow_up.contacted_at.isoformat(),
+            "contacted_by": (
+                follow_up.contacted_by.get_full_name().strip()
+                or follow_up.contacted_by.get_username()
+                if follow_up.contacted_by
+                else "Former admin"
+            ),
+            "note": follow_up.note,
+            "returned": (
+                present_dates_by_member.get(follow_up.member_id)
+                is not None
+                and present_dates_by_member[follow_up.member_id]
+                > lagos_now(follow_up.contacted_at).date()
+            ),
+        }
+        for follow_up in follow_ups
+        if follow_up.contacted_at >= recent_cutoff
+    ][:20]
+
+    return {
+        "threshold": 3,
+        "as_of": latest_sunday.isoformat(),
+        "summary": {
+            "needs_contact": sum(
+                case["status"] == "needs_contact" for case in cases
+            ),
+            "contacted": sum(
+                case["status"] == "contacted" for case in cases
+            ),
+            "returned": sum(contact["returned"] for contact in recent_contacts),
+        },
+        "cases": cases,
+        "recent_contacts": recent_contacts,
+    }
+
+
+class AttendanceFollowUpsView(APIView):
+    permission_classes = (IsApplicationAdmin,)
+    allowed_roles = (
+        AdminAccount.SUPER_ADMIN,
+        AdminAccount.CATEGORY_ADMIN,
+        AdminAccount.PASTORATE,
+    )
+
+    def _account(self, request):
+        account = account_for(request.user)
+        if not account or account.role not in self.allowed_roles:
+            raise PermissionDenied(
+                "You do not have permission to view attendance follow-ups."
+            )
+        return account
+
+    def get(self, request):
+        account = self._account(request)
+        return Response(_attendance_follow_up_data(account))
+
+    def post(self, request):
+        account = self._account(request)
+        try:
+            member_id = int(request.data.get("member_id"))
+        except (TypeError, ValueError):
+            raise ValidationError({"member_id": "Provide a valid member ID."})
+
+        trigger_date_value = request.data.get("trigger_date", "")
+        try:
+            trigger_date = parse_date(str(trigger_date_value))
+        except ValueError:
+            trigger_date = None
+        if not trigger_date:
+            raise ValidationError(
+                {"trigger_date": "Provide a valid trigger date."}
+            )
+
+        note = request.data.get("note", "")
+        if not isinstance(note, str):
+            raise ValidationError({"note": "The follow-up note must be text."})
+
+        next_date_value = request.data.get("next_follow_up_date") or ""
+        try:
+            next_follow_up_date = (
+                parse_date(str(next_date_value)) if next_date_value else None
+            )
+        except ValueError:
+            next_follow_up_date = None
+        if next_date_value and not next_follow_up_date:
+            raise ValidationError(
+                {"next_follow_up_date": "Provide a valid date."}
+            )
+
+        member = _follow_up_members(account).filter(pk=member_id).first()
+        if not member:
+            raise PermissionDenied(
+                "You do not have access to this member's follow-up."
+            )
+
+        active_case = next(
+            (
+                case
+                for case in _attendance_follow_up_data(account)["cases"]
+                if case["member"]["id"] == member.id
+                and case["trigger_date"] == trigger_date.isoformat()
+            ),
+            None,
+        )
+        if not active_case:
+            return Response(
+                {
+                    "detail": (
+                        "This member no longer meets the follow-up criteria. "
+                        "Refresh the page and try again."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        follow_up, _ = AttendanceFollowUp.objects.update_or_create(
+            member=member,
+            trigger_date=trigger_date,
+            defaults={
+                "contacted_by": request.user,
+                "contacted_at": timezone.now(),
+                "note": note.strip(),
+                "next_follow_up_date": next_follow_up_date,
+            },
+        )
+        return Response(
+            {
+                "contacted_at": follow_up.contacted_at.isoformat(),
+                "detail": "Follow-up saved.",
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ChurchEventViewSet(viewsets.ModelViewSet):

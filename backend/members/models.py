@@ -98,7 +98,6 @@ class Member(models.Model):
     gender = models.CharField(max_length=16, choices=(("Male", "Male"), ("Female", "Female")))
     date_of_birth = models.DateField()
     photo_url = models.TextField(blank=True)
-    membership_id = models.CharField(max_length=64, blank=True, unique=True, null=True)
     marital_status = models.CharField(max_length=64, blank=True)
     phone = models.CharField(max_length=32, blank=True)
     email = models.EmailField(blank=True)
@@ -359,6 +358,39 @@ class AttendanceAuditLog(models.Model):
 
     def __str__(self):
         return f"{self.get_action_display()} - {self.session}"
+
+
+class AttendanceFollowUp(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="attendance_follow_ups",
+    )
+    trigger_date = models.DateField()
+    contacted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_follow_ups",
+    )
+    contacted_at = models.DateTimeField()
+    note = models.TextField(blank=True)
+    next_follow_up_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-contacted_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("member", "trigger_date"),
+                name="unique_member_attendance_follow_up_trigger",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Attendance follow-up for {self.member} - {self.trigger_date}"
 
 
 class ChurchEvent(models.Model):

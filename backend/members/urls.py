@@ -7,6 +7,7 @@ from .views import (
     AnnouncementViewSet,
     ApprovalRequestViewSet,
     AttendanceRecordViewSet,
+    AttendanceFollowUpsView,
     ChurchEventViewSet,
     DepartmentReportViewSet,
     DepartmentViewSet,
@@ -65,5 +66,6 @@ urlpatterns = [
     path("activity-log/", activity_log),
     path("health/", health),
     path("attendance/sessions/scheduled/", scheduled_attendance_sessions),
+    path("attendance/follow-ups/", AttendanceFollowUpsView.as_view()),
     path("", include(router.urls)),
 ]

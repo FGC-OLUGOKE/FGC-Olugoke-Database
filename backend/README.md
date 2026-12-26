@@ -137,7 +137,7 @@ application account unless stated otherwise.
   ```
 
 Member responses use the frontend camelCase contract, including
-`membershipId`, `photoUrl`, `firstName`, `lastName`, `dateOfBirth`,
+`photoUrl`, `firstName`, `lastName`, `dateOfBirth`,
 `maritalStatus`, `phone`, `email`, `address`, `category`,
 `departments`, `status`, `dateJoined`, `baptized`, `worker`, `cellGroup`, and
 `serviceUnit`.

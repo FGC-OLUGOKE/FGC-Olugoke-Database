@@ -76,7 +76,6 @@ class MemberSerializer(serializers.ModelSerializer):
         allow_blank=True,
         validators=[validate_photo_url],
     )
-    membershipId = serializers.CharField(source="membership_id", required=False, allow_blank=True, allow_null=True)
     maritalStatus = serializers.CharField(source="marital_status", required=False, allow_blank=True)
     dateJoined = serializers.DateField(source="date_joined", required=False, allow_null=True)
     cellGroup = serializers.CharField(source="cell_group", required=False, allow_blank=True)
@@ -84,7 +83,7 @@ class MemberSerializer(serializers.ModelSerializer):
     isAdmin = serializers.SerializerMethodField()
     class Meta:
         model = Member
-        fields = ("id", "userId", "membershipId", "photoUrl", "firstName", "lastName", "gender", "dateOfBirth", "maritalStatus", "phone", "email", "address", "category", "departments", "status", "dateJoined", "baptized", "worker", "cellGroup", "serviceUnit", "created_at", "updated_at", "isAdmin")
+        fields = ("id", "userId", "photoUrl", "firstName", "lastName", "gender", "dateOfBirth", "maritalStatus", "phone", "email", "address", "category", "departments", "status", "dateJoined", "baptized", "worker", "cellGroup", "serviceUnit", "created_at", "updated_at", "isAdmin")
         read_only_fields = ("created_at", "updated_at", "isAdmin")
     
     def get_isAdmin(self, obj):
@@ -364,7 +363,7 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
 class AttendanceMemberSerializer(serializers.ModelSerializer):
     class Meta:
         model = Member
-        fields = ("id", "first_name", "last_name", "membership_id", "category")
+        fields = ("id", "first_name", "last_name", "category")
 
 
 class AttendanceEntrySerializer(serializers.ModelSerializer):

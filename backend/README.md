@@ -83,13 +83,26 @@ Use `GET /api/me/` to retrieve the current account and
   password runs through `AUTH_PASSWORD_VALIDATORS`.
 
 Email is configured through environment variables, defaulting to the console backend for
-local development:
+local development. Configure the Brevo backend explicitly on the production backend host:
 
-- `EMAIL_BACKEND` (default `django.core.mail.backends.console.EmailBackend`)
-- `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`
-- `DEFAULT_FROM_EMAIL`
+- `EMAIL_BACKEND` (local default: `django.core.mail.backends.console.EmailBackend`;
+  production: `members.email_backend.BrevoEmailBackend`)
+- `BREVO_API_KEY` (required by the Brevo backend; configure as a server-side secret)
+- `DEFAULT_FROM_EMAIL` (must use a sender verified in Brevo)
+- `DEFAULT_FROM_NAME` (defaults to `FGC Olugoke`)
+- `EMAIL_TIMEOUT` (seconds; defaults to `20`)
 - `PASSWORD_RESET_URL` - frontend page named in the email where the code is entered
   (default `http://localhost:5173/reset-password`)
+
+For production, add `EMAIL_BACKEND=members.email_backend.BrevoEmailBackend`,
+`BREVO_API_KEY`, and the verified `DEFAULT_FROM_EMAIL` in the Render backend service's
+environment variables, then redeploy. Do not use a `VITE_` prefix for the API key or
+put it in Vercel's frontend environment. Locally, keep
+`EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend` in `backend/.env`;
+emails will be printed to the backend terminal.
+Password-reset link emails use Brevo template ID `3`, with `FIRSTNAME` and `RESET_URL`
+template parameters. Newly created admin account emails use template ID `4`, with
+`FIRSTNAME`, `EMAIL`, `TEMPORARY_PASSWORD`, and `LOGIN_URL` parameters.
 
 Run the tests with `python manage.py test members`.
 

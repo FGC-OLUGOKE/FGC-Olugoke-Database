@@ -4,13 +4,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from .models import ActivityLog, AdminAccount, Announcement, ApprovalRequest, AttendanceRecord, ChurchEvent, Department, DepartmentReport, Member, Notification, Pastorate, AttendanceSession, AttendanceEntry, AttendanceGuest, AttendanceAuditLog, SundaySchoolClass, SundaySchoolClassTeacher, SundaySchoolEnrollment, SundaySchoolSession, SundaySchoolAttendanceEntry, SundaySchoolGuest
 from .attendance_scheduling import effective_session_status, lagos_now
+from .email_notifications import send_admin_account_created_email
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -309,13 +309,7 @@ class AdminAccountSerializer(serializers.ModelSerializer):
             account.departments.set([])
         account.must_set_password = True
         account.save(update_fields=("must_set_password",))
-        send_mail(
-            "Your FGC Olugoke admin account",
-            f"Your temporary password is:\n\n{password}\n\nUse it to sign in. You will be required to set a new password before accessing the dashboard.",
-            None,
-            [user.email],
-            fail_silently=False,
-        )
+        send_admin_account_created_email(user, password)
         return account
     @transaction.atomic
     def update(self, instance, validated_data):

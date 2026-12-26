@@ -51,6 +51,8 @@ from .models import (
     SundaySchoolAttendanceEntry,
     SundaySchoolGuest,
 )
+from .email_backend import BrevoTemplateEmailMessage
+from .email_notifications import send_admin_account_created_email
 
 from .serializers import (
     ActivityLogSerializer,
@@ -667,13 +669,7 @@ class AdminAccountViewSet(viewsets.ModelViewSet):
                     admin_account.departments.set(departments)
                 member.user = user
                 member.save(update_fields=("user",))
-                send_mail(
-                    "Your FGC Olugoke admin account",
-                    f"Your temporary password is:\n\n{temporary_password}\n\nUse it to sign in. You will be required to set a new password before accessing the dashboard.",
-                    None,
-                    [user.email],
-                    fail_silently=False,
-                )
+                send_admin_account_created_email(user, temporary_password)
             if replaced_name:
                 log_activity(request.user, f"Revoked Department Admin access for {replaced_name} in {appointment_department.name}", appointment_department)
                 log_activity(request.user, f"Replaced Department Admin for {appointment_department.name} with {member.first_name} {member.last_name}", appointment_department)
@@ -1364,6 +1360,10 @@ def login(request):
     log_activity(user, "Admin logged in")
     return Response({"token": token.key, "user": AdminAccountSerializer(account_for(user)).data})
 
+
+PASSWORD_RESET_BREVO_TEMPLATE_ID = 3
+
+
 @api_view(("POST",))
 @permission_classes((permissions.AllowAny,))
 def request_password_reset(request):
@@ -1379,7 +1379,24 @@ def request_password_reset(request):
     )
     reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password/{raw_token}"
     try:
-        send_mail("Reset your FGC Olugoke password", f"Open this link to reset your password:\n\n{reset_url}\n\nThis link expires in 30 minutes.", settings.DEFAULT_FROM_EMAIL, [user.email])
+        first_name = user.first_name.strip() or "there"
+        message = BrevoTemplateEmailMessage(
+            subject="Reset your FGC Olugoke password",
+            body=(
+                f"Hello {first_name},\n\n"
+                "Use the link below to reset your password. "
+                "This link expires in 30 minutes.\n\n"
+                f"{reset_url}\n"
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[user.email],
+            template_id=PASSWORD_RESET_BREVO_TEMPLATE_ID,
+            template_params={
+                "FIRSTNAME": first_name,
+                "RESET_URL": reset_url,
+            },
+        )
+        message.send(fail_silently=False)
     except Exception:
         # Keep any previously sent reset link usable when the provider rejects
         # this delivery attempt, and retain the technical reason in server logs.

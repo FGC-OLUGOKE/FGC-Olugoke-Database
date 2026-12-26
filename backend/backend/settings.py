@@ -110,7 +110,7 @@ if "test" in sys.argv:
 # Supabase configuration
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-VERCEL = os.getenv("VERCEL", "false").lower() == "true"
+VERCEL = os.getenv("VERCEL", "false").lower() in ("true", "1")
 SUPABASE_BUCKET_NAME = os.getenv("SUPABASE_BUCKET_NAME", "")
 
 
@@ -177,14 +177,17 @@ REST_FRAMEWORK = {
 }
 
 
-# Google Apps Script email configuration
 EMAIL_BACKEND = os.getenv(
     "EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend"
+    (
+        "members.email_backend.BrevoEmailBackend"
+        if VERCEL
+        else "django.core.mail.backends.console.EmailBackend"
+    ),
 )
-
-EMAIL_APPS_SCRIPT_URL = os.getenv("EMAIL_APPS_SCRIPT_URL", "")
-EMAIL_APPS_SCRIPT_SECRET = os.getenv("EMAIL_APPS_SCRIPT_SECRET", "")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "20"))
+DEFAULT_FROM_NAME = os.getenv("DEFAULT_FROM_NAME", "FGC Olugoke")
 
 DEFAULT_FROM_EMAIL = os.getenv(
     "DEFAULT_FROM_EMAIL",

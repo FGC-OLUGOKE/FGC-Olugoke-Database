@@ -16,6 +16,7 @@ import ReportsPage from "./features/reports/ReportsPage";
 import ApprovalRequestsPage from "./features/approvals/ApprovalRequestsPage";
 import AttendancePage from "./features/attendance/AttendancePage";
 import AttendanceSessionsPage from "./features/attendance/AttendanceSessionsPage";
+import AttendanceFollowUpPage from "./features/attendance/AttendanceFollowUpPage";
 import AttendanceHistoryDetailPage from "./features/attendance/AttendanceHistoryDetailPage";
 import SundaySchoolPage from "./features/sunday-school/SundaySchoolPage";
 import SundaySchoolSessionPage from "./features/sunday-school/SundaySchoolSessionPage";
@@ -127,6 +128,17 @@ export default function App() {
               element={
                 canAccessAttendance ? (
                   <AttendanceSessionsPage />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
+              }
+            />
+
+            <Route
+              path="attendance/follow-ups"
+              element={
+                canAccessAttendance ? (
+                  <AttendanceFollowUpPage />
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )

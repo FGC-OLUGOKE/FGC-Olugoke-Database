@@ -43,6 +43,7 @@ import {
   canAssignMembersToDepartment,
   isCategoryAdmin,
   isDepartmentAdmin,
+  isSuperAdmin,
   getRoleLabel,
   canPromoteDemoteMembers,
 } from "../../lib/permissions";
@@ -719,6 +720,7 @@ export default function MembersPage() {
             ? handleDemoteToMember
             : undefined
         }
+        showSundaySchoolAttendance={isSuperAdmin(user)}
       />
 
       {showAddButton && (

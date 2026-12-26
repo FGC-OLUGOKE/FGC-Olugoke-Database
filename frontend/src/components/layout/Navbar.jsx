@@ -49,8 +49,6 @@ export default function Navbar({
     .join("");
 
   async function handleConfirmLogout() {
-    setShowLogoutConfirm(false);
-
     if (logout) {
       await logout();
     } else {
@@ -206,6 +204,7 @@ export default function Navbar({
         title="Log Out"
         description="Are you sure you want to log out of your account?"
         confirmLabel="Log Out"
+        loadingLabel="Logging out..."
         cancelLabel="Cancel"
         confirmVariant="danger"
         onConfirm={handleConfirmLogout}

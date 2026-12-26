@@ -32,7 +32,6 @@ function normalizeMember(member) {
     id: member.id,
     firstName: member.first_name,
     lastName: member.last_name,
-    membershipId: member.membership_id,
     category: member.category,
   };
 }
@@ -200,4 +199,15 @@ export async function deleteAttendanceSession(sessionId) {
   });
 
   clearGetCache();
+}
+
+export function getAttendanceFollowUps() {
+  return apiRequest("/attendance/follow-ups/");
+}
+
+export function recordAttendanceFollowUp(payload) {
+  return apiRequest("/attendance/follow-ups/", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

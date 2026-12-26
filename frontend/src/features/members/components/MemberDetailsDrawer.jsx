@@ -4,6 +4,7 @@ import Drawer from "../../../components/ui/Drawer";
 import Badge from "../../../components/ui/Badge";
 import Button from "../../../components/ui/Button";
 import Avatar from "../../../components/ui/Avatar";
+import MemberAttendanceCalendar from "./MemberAttendanceCalendar";
 
 /**
  * MemberDetailsDrawer
@@ -31,6 +32,7 @@ export default function MemberDetailsDrawer({
   onRemoveFromDepartment,
   onPromoteToAdmin,
   onDemoteToMember,
+  showSundaySchoolAttendance = false,
 }) {
   if (!member) return null;
 
@@ -50,9 +52,15 @@ export default function MemberDetailsDrawer({
     : null;
 
   return (
-    <Drawer isOpen={isOpen} onClose={onClose}>
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={`${member.firstName} ${member.lastName} member details`}
+      desktopModal
+      widthClass="md:max-w-5xl"
+    >
       <div className="flex h-full flex-col">
-        <div className="flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Close button */}
           <div className="flex justify-end px-5 pt-4">
             <button
@@ -108,13 +116,6 @@ export default function MemberDetailsDrawer({
             />
             <Field label="Status" value={member.status} />
             <Field label="Date Joined" value={formattedDate || "-"} />
-            <Field
-              label="Membership ID"
-              value={
-                member.membershipId ??
-                `FSC-${String(member.id).padStart(4, "0")}`
-              }
-            />
           </Section>
 
           <Section title="Spiritual Information">
@@ -123,6 +124,13 @@ export default function MemberDetailsDrawer({
               value={member.baptized ? "Yes" : "No"}
             />
           </Section>
+
+          <MemberAttendanceCalendar
+            key={member.id}
+            memberId={member.id}
+            isOpen={isOpen}
+            showSundaySchool={showSundaySchoolAttendance}
+          />
         </div>
 
         {hasActions && (

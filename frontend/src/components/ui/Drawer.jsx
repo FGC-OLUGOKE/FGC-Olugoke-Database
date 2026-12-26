@@ -41,6 +41,7 @@ export default function Drawer({
   isOpen,
   onClose,
   title,
+  ariaLabel,
   widthClass = "md:max-w-md",
   side = "right",
   desktopModal = false,
@@ -96,6 +97,7 @@ export default function Drawer({
         <div
           role="dialog"
           aria-modal="true"
+          aria-label={ariaLabel}
           className={`flex w-full flex-col bg-white shadow-xl transition-all duration-200 ease-out ${widthClass} ${
             visible ? "translate-x-0" : hiddenTranslate
           } ${
@@ -120,7 +122,7 @@ export default function Drawer({
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
         </div>
       </div>
     </div>,

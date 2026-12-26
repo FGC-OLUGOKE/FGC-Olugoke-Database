@@ -33,7 +33,6 @@ export default function Layout() {
   const teacherName = user?.name || "Teacher";
 
   async function handleTeacherLogout() {
-    setShowTeacherLogoutConfirm(false);
     await logout();
   }
 
@@ -136,6 +135,7 @@ export default function Layout() {
           title="Log Out"
           description="Are you sure you want to log out of your account?"
           confirmLabel="Log Out"
+          loadingLabel="Logging out..."
           cancelLabel="Cancel"
           confirmVariant="danger"
           onConfirm={handleTeacherLogout}

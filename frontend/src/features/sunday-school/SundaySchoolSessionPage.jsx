@@ -402,7 +402,7 @@ export default function SundaySchoolSessionPage() {
                         {memberName(member)}
                       </p>
                       <p className="text-xs text-gray-500">
-                        {member.membership_id || member.category || "Member"}
+                        {member.category || "Member"}
                       </p>
                     </div>
                   </div>

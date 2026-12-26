@@ -243,9 +243,7 @@ export default function SundaySchoolPage() {
     : "";
   const filteredEnrollmentMembers = availableEnrollmentMembers.filter(
     (member) =>
-      `${memberName(member)} ${member.email || ""} ${
-        member.membership_id || member.membershipId || ""
-      }`
+      `${memberName(member)} ${member.email || ""}`
         .toLowerCase()
         .includes(enrollmentSearch),
   );
@@ -281,11 +279,7 @@ export default function SundaySchoolPage() {
       : Number(rosterModalClass.active_member_count ?? 0)
     : 0;
   const filteredRosterMembers = rosterModalMembers.filter((enrollment) =>
-    `${memberName(enrollment.member)} ${
-      enrollment.member?.membership_id ||
-      enrollment.member?.membershipId ||
-      ""
-    }`
+    memberName(enrollment.member)
       .toLowerCase()
       .includes(rosterSearch.trim().toLowerCase()),
   );
@@ -1830,11 +1824,6 @@ export default function SundaySchoolPage() {
                               <span className="block truncate text-sm font-medium text-gray-900">
                                 {memberName(enrollment.member)}
                               </span>
-                              <span className="mt-0.5 block truncate text-xs text-gray-500">
-                                {enrollment.member?.membershipId ||
-                                  enrollment.member?.membership_id ||
-                                  "No membership ID"}
-                              </span>
                             </span>
                           </div>
                         ))}
@@ -1974,7 +1963,7 @@ export default function SundaySchoolPage() {
                       [enrollmentClass.id]: event.target.value,
                     }))
                   }
-                  placeholder="Search by name, email or member ID"
+                  placeholder="Search by name or email"
                   className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-10 pr-3 text-sm outline-none transition focus:border-[#154d78] focus:bg-white focus:ring-2 focus:ring-[#154d78]/10"
                 />
               </div>
@@ -2045,9 +2034,6 @@ export default function SundaySchoolPage() {
                       .map((part) => part[0])
                       .join("")
                       .toUpperCase();
-                    const membershipId =
-                      member.membership_id ?? member.membershipId;
-
                     return (
                       <label
                         key={member.id}
@@ -2083,10 +2069,7 @@ export default function SundaySchoolPage() {
                             {name}
                           </span>
                           <span className="mt-0.5 block truncate text-xs text-gray-500">
-                            {membershipId ? `ID: ${membershipId}` : ""}
-                            {membershipId && member.email ? " · " : ""}
-                            {member.email ||
-                              (!membershipId ? "No additional details" : "")}
+                            {member.email || member.category || "Member"}
                           </span>
                         </span>
                       </label>
@@ -2269,7 +2252,7 @@ export default function SundaySchoolPage() {
                     type="search"
                     value={rosterSearch}
                     onChange={(event) => setRosterSearch(event.target.value)}
-                    placeholder="Search by name or membership ID"
+                    placeholder="Search by name"
                     className="h-11 w-full rounded-lg border border-gray-300 bg-white pl-10 pr-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/15"
                   />
                 </div>
@@ -2325,11 +2308,6 @@ export default function SundaySchoolPage() {
                             {memberName(enrollment.member)}
                           </span>
                         </div>
-                        <span className="shrink-0 text-xs text-gray-500">
-                          {enrollment.member?.membershipId ||
-                            enrollment.member?.membership_id ||
-                            "No membership ID"}
-                        </span>
                       </li>
                     ))}
                   </ul>

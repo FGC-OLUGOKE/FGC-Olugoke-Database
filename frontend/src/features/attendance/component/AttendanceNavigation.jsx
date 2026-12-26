@@ -1,10 +1,11 @@
 
-import { CalendarPlus, ClipboardList } from "lucide-react";
+import { CalendarPlus, ClipboardList, Phone } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 const links = [
   { to: "/attendance", label: "Record attendance", icon: CalendarPlus, end: true },
   { to: "/attendance/sessions", label: "Sessions & history", icon: ClipboardList },
+  { to: "/attendance/follow-ups", label: "Follow-up", icon: Phone },
 ];
 
 export default function AttendanceNavigation() {

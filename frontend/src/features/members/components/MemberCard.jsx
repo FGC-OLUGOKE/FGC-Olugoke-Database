@@ -15,7 +15,7 @@ export default function MemberCard({ member, onView }) {
     <button
       type="button"
       onClick={() => onView?.(member)}
-      className="w-full rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm active:bg-gray-50"
+      className="w-full rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm active:bg-gray-50 cursor-pointer"
     >
       <div className="flex items-center gap-3">
         <Avatar

@@ -153,8 +153,8 @@ export default function AttendanceHistoryPage() {
       <SectionCard title="Recorded sessions">
         <div className="mb-4 flex justify-end">
           <ExportButton onExport={exportHistory} label="Export Excel" />
-          <button type="button" onClick={() => exportToCsv(exportColumns, exportRows, "attendance-history.csv")} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50">Export CSV</button>
-          <button type="button" onClick={() => printReport({ title: "Attendance History", columns: exportColumns, rows: exportRows })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50">Export PDF</button>
+          <button type="button" onClick={() => exportToCsv(exportColumns, exportRows, "attendance-history.csv")} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">Export CSV</button>
+          <button type="button" onClick={() => printReport({ title: "Attendance History", columns: exportColumns, rows: exportRows })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">Export PDF</button>
         </div>
         <AttendanceHistoryPanel
           members={members}

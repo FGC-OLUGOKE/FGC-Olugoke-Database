@@ -59,7 +59,7 @@ export default function QuickReportActions({ user, onAddMember }) {
             key={label}
             type="button"
             onClick={onClick}
-            className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 p-4 text-center transition-colors hover:border-[#154d78]/30 hover:bg-[#154d78]/5"
+            className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 p-4 text-center transition-colors hover:border-[#154d78]/30 hover:bg-[#154d78]/5 cursor-pointer"
           >
             <Icon className="h-5 w-5 text-[#154d78]" strokeWidth={2} />
             <span className="text-xs font-medium text-gray-700">{label}</span>

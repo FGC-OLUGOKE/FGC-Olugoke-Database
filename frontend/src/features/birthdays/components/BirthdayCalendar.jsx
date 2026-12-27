@@ -46,7 +46,7 @@ export default function BirthdayCalendar({ members, selectedDate, onSelectDate }
           type="button"
           onClick={() => setViewedMonth(new Date(year, month - 1, 1))}
           aria-label="Previous month"
-          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -57,7 +57,7 @@ export default function BirthdayCalendar({ members, selectedDate, onSelectDate }
           type="button"
           onClick={() => setViewedMonth(new Date(year, month + 1, 1))}
           aria-label="Next month"
-          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
@@ -88,13 +88,13 @@ export default function BirthdayCalendar({ members, selectedDate, onSelectDate }
               key={day}
               type="button"
               onClick={() => onSelectDate(new Date(year, month, day))}
-              className={`relative aspect-square rounded-lg text-sm transition-colors ${
+              className={`${`relative aspect-square rounded-lg text-sm transition-colors ${
                 isSelected
                   ? "bg-[#154d78] text-white"
                   : isToday
                   ? "bg-[#154d78]/10 font-semibold text-[#154d78]"
                   : "text-gray-700 hover:bg-gray-50"
-              }`}
+              }`} cursor-pointer`}
             >
               {day}
               {hasBirthday && (

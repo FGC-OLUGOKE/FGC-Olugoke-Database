@@ -17,6 +17,13 @@ import Input from "../../../components/ui/Input";
 import Select from "../../../components/ui/Select";
 import { labelForType, memberName } from "../attendanceUtils";
 
+const PRESENT_CATEGORIES = [
+    { value: "Adult", label: "Adults" },
+    { value: "Youth", label: "Youth" },
+    { value: "Teenager", label: "Teenagers" },
+    { value: "Children", label: "Children" },
+];
+
 export default function AttendanceHistoryPanel({
     members,
     sessions,
@@ -169,7 +176,7 @@ export default function AttendanceHistoryPanel({
                             <button
                                 type="button"
                                 onClick={() => onClearFilters?.()}
-                                className="h-10 self-end rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
+                                className="h-10 self-end rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 cursor-pointer"
                             >
                                 Clear
                             </button>
@@ -211,53 +218,68 @@ export default function AttendanceHistoryPanel({
     );
 }
 
-function HistorySession({
-    session,
-    members,
-    isOpen,
-    onToggle,
-}) {
+function getSessionSummary(session, members) {
     const attendance = session.attendance || {};
 
     const registeredPresent = Object.values(attendance).filter(
         (status) => status === "present",
     ).length;
-
     const registeredAbsent = Object.values(attendance).filter(
         (status) => status === "absent",
     ).length;
-
     const registeredNotRecorded = members.filter(
         (member) =>
             !attendance[member.id] ||
             attendance[member.id] === "not-recorded",
     ).length;
 
-    const totalMembers =
-        session.totals?.total ??
-        members.length;
-
-    const presentCount =
-        session.totals?.present ??
-        registeredPresent;
-
-    const absentCount =
-        session.totals?.absent ??
-        registeredAbsent;
-
+    const totalMembers = session.totals?.total ?? members.length;
+    const presentCount = session.totals?.present ?? registeredPresent;
+    const absentCount = session.totals?.absent ?? registeredAbsent;
     const notRecordedCount =
-        session.totals?.notRecorded ??
-        registeredNotRecorded;
-
-    const unregisteredCount =
-        session.unregisteredAttendees?.length || 0;
-
+        session.totals?.notRecorded ?? registeredNotRecorded;
+    const unregisteredCount = session.unregisteredAttendees?.length || 0;
     const attendanceRate =
         totalMembers > 0
-            ? Math.round(
-                  (presentCount / totalMembers) * 100,
-              )
+            ? Math.round((presentCount / totalMembers) * 100)
             : 0;
+
+    return {
+        totalMembers,
+        presentCount,
+        absentCount,
+        notRecordedCount,
+        unregisteredCount,
+        attendanceRate,
+    };
+}
+
+export function AttendanceSessionDetails({ session, members }) {
+    const summary = getSessionSummary(session, members);
+
+    return (
+        <SessionDetails
+            session={session}
+            members={members}
+            {...summary}
+        />
+    );
+}
+
+function HistorySession({
+    session,
+    members,
+    isOpen,
+    onToggle,
+}) {
+    const {
+        totalMembers,
+        presentCount,
+        absentCount,
+        notRecordedCount,
+        unregisteredCount,
+        attendanceRate,
+    } = getSessionSummary(session, members);
 
     const sessionLabel =
         session.eventName ||
@@ -284,7 +306,7 @@ function HistorySession({
                 type="button"
                 onClick={onToggle}
                 aria-expanded={isOpen}
-                className="block w-full p-4 text-left transition hover:bg-gray-50 sm:p-5"
+                className="block w-full p-4 text-left transition hover:bg-gray-50 sm:p-5 cursor-pointer"
             >
                 <div className="flex items-start justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -394,6 +416,14 @@ function SessionDetails({
         (member) =>
             attendance[member.id] === "present",
     );
+    const categoryCounts = PRESENT_CATEGORIES.map(({ value, label }) => ({
+        label,
+        count: presentMembers.filter(
+            (member) =>
+                String(member.category || "").trim().toLowerCase() ===
+                value.toLowerCase(),
+        ).length,
+    }));
 
     return (
         <div className="space-y-5">
@@ -435,6 +465,27 @@ function SessionDetails({
                         iconClass="text-gray-500"
                         iconBg="bg-gray-100"
                     />
+                </div>
+
+                <div className="mt-4">
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Present by category
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {categoryCounts.map(({ label, count }) => (
+                            <div
+                                key={label}
+                                className="rounded-xl border border-gray-200 bg-white px-3 py-2.5"
+                            >
+                                <p className="text-xs font-medium text-gray-500">
+                                    {label}
+                                </p>
+                                <p className="mt-1 text-lg font-semibold text-gray-900">
+                                    {count}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             </section>
 
@@ -608,9 +659,14 @@ function MemberStatusSection({
                                 )}
                             </div>
 
-                            <p className="truncate text-sm text-gray-700">
-                                {memberName(member)}
-                            </p>
+                            <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-gray-800">
+                                    {memberName(member)}
+                                </p>
+                                <p className="truncate text-xs text-gray-500">
+                                    {member.category || "Uncategorized"}
+                                </p>
+                            </div>
                         </div>
                     ))}
                 </div>

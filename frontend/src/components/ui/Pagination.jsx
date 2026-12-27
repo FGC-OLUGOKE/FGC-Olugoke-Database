@@ -32,7 +32,7 @@ export default function Pagination({ page, pageSize, totalItems, onPrev, onNext,
           type="button"
           disabled={page === 1}
           onClick={onPrev}
-          className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
         >
           Previous
         </button>
@@ -40,7 +40,7 @@ export default function Pagination({ page, pageSize, totalItems, onPrev, onNext,
           type="button"
           disabled={page === totalPages}
           onClick={onNext}
-          className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
         >
           Next
         </button>

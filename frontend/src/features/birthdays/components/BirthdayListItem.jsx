@@ -24,7 +24,7 @@ export default function BirthdayListItem({ member, birthday, onView, onEdit }) {
         className="h-11 w-11 text-sm"
       />
 
-      <button type="button" onClick={() => onView(member)} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={() => onView(member)} className="min-w-0 flex-1 text-left cursor-pointer">
         <p className="truncate text-sm font-medium text-gray-900">
           {member.title} {member.firstName} {member.lastName}
         </p>
@@ -47,7 +47,7 @@ export default function BirthdayListItem({ member, birthday, onView, onEdit }) {
           <button
             type="button"
             aria-label="Actions"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
           >
             <MoreHorizontal className="h-4 w-4" />
           </button>

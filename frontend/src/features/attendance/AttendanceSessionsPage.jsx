@@ -241,7 +241,14 @@ export default function AttendanceSessionsPage() {
     }
   }
 
-  if (isLoading) return <LoadingState label="Loading attendance sessions..." />;
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <AttendanceNavigation />
+        <LoadingState label="Loading attendance sessions..." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -324,7 +331,7 @@ export default function AttendanceSessionsPage() {
               setFromDate("");
               setToDate("");
             }}
-            className="font-semibold text-[#154d78] hover:underline"
+            className="font-semibold text-[#154d78] hover:underline cursor-pointer"
           >
             Clear filters
           </button>
@@ -425,26 +432,26 @@ function SessionCard({ session, canManageAttendance, onView, onEdit, onSubmit, o
         <Metric label="Absent" value={session.totals?.absent ?? 0} />
       </div>
       <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
-        <button type="button" onClick={onView} className="inline-flex items-center gap-1.5 rounded-lg bg-[#154d78] px-3 py-2 text-sm font-semibold text-white hover:bg-[#103d60]">
+        <button type="button" onClick={onView} className="inline-flex items-center gap-1.5 rounded-lg bg-[#154d78] px-3 py-2 text-sm font-semibold text-white hover:bg-[#103d60] cursor-pointer">
           {isSundaySchool && !isSubmitted ? "Continue" : "View details"}
           <ChevronRight className="h-4 w-4" />
         </button>
         {canManageAttendance && !isSundaySchool && (
           isSubmitted ? (
-            <button type="button" onClick={onReopen} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-100">
+            <button type="button" onClick={onReopen} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer">
               <LockKeyhole className="h-3.5 w-3.5" /> Reopen
             </button>
           ) : isEditable ? (
             <>
-              <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
+              <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">
                 <Pencil className="h-3.5 w-3.5" /> Continue draft
               </button>
-              <button type="button" onClick={onSubmit} className="rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-3 py-2 text-sm font-semibold text-[#154d78] hover:bg-[#154d78]/10">
+              <button type="button" onClick={onSubmit} className="rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-3 py-2 text-sm font-semibold text-[#154d78] hover:bg-[#154d78]/10 cursor-pointer">
                 Submit &amp; lock
               </button>
             </>
           ) : (
-            <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
+            <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">
               <Pencil className="h-3.5 w-3.5" /> Continue
             </button>
           )

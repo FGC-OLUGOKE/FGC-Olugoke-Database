@@ -67,7 +67,7 @@ export default function MemberDetailsDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close member details"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300 cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>

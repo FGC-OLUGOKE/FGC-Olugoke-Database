@@ -70,11 +70,11 @@ export default function MultiSelect({ label, options, values = [], onChange, req
                   type="button"
                   onClick={() => toggle(option)}
                   aria-pressed={active}
-                  className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition ${
+                  className={`${`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition ${
                     active
                       ? "border-[#154d78] bg-[#154d78]/5 text-[#154d78]"
                       : "border-transparent bg-white text-gray-700 hover:border-gray-200"
-                  }`}
+                  }`} cursor-pointer`}
                 >
                   <span
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${

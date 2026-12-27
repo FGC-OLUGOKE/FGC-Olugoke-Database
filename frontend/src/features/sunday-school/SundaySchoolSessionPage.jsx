@@ -283,7 +283,7 @@ export default function SundaySchoolSessionPage() {
         <button
           type="button"
           onClick={() => navigate("/sunday-school")}
-          className="mt-4 text-sm font-semibold text-[#154d78]"
+          className="mt-4 text-sm font-semibold text-[#154d78] cursor-pointer"
         >
           Back to Sunday School
         </button>
@@ -306,7 +306,7 @@ export default function SundaySchoolSessionPage() {
           <button
             type="button"
             onClick={() => navigate("/sunday-school")}
-            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-[#154d78]"
+            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-[#154d78] cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to classes
@@ -332,7 +332,7 @@ export default function SundaySchoolSessionPage() {
             onClick={loadSession}
             disabled={isLoading}
             aria-label="Refresh attendance"
-            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50"
+            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -423,7 +423,7 @@ export default function SundaySchoolSessionPage() {
                           onClick={() =>
                             changeMemberStatus(member.id, option.value)
                           }
-                          className={`rounded-lg border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                          className={`${`rounded-lg border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
                             active
                               ? option.value === "present"
                                 ? "border-green-200 bg-green-50 text-green-700"
@@ -431,7 +431,7 @@ export default function SundaySchoolSessionPage() {
                                   ? "border-red-200 bg-red-50 text-red-700"
                                   : "border-gray-300 bg-gray-100 text-gray-700"
                               : "border-gray-200 bg-white text-gray-500 hover:bg-gray-50"
-                          }`}
+                          }`} cursor-pointer`}
                         >
                           {isSaving && active ? "Saving..." : option.label}
                         </button>
@@ -466,7 +466,7 @@ export default function SundaySchoolSessionPage() {
           <button
             type="submit"
             disabled={isSubmitted || isAddingGuest || !guestName.trim()}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             Add guest
@@ -494,7 +494,7 @@ export default function SundaySchoolSessionPage() {
                     type="button"
                     onClick={() => handleRemoveGuest(guest.id)}
                     aria-label={`Remove ${guest.name}`}
-                    className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-[#9e263b]"
+                    className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-[#9e263b] cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -535,7 +535,7 @@ export default function SundaySchoolSessionPage() {
           <button
             type="button"
             onClick={() => setConfirmAction("reopen")}
-            className="rounded-lg border border-[#4a2969]/30 px-4 py-2.5 text-sm font-semibold text-[#4a2969] hover:bg-[#4a2969]/5"
+            className="rounded-lg border border-[#4a2969]/30 px-4 py-2.5 text-sm font-semibold text-[#4a2969] hover:bg-[#4a2969]/5 cursor-pointer"
           >
             Reopen session
           </button>
@@ -543,7 +543,7 @@ export default function SundaySchoolSessionPage() {
           <button
             type="button"
             onClick={() => setConfirmAction("submit")}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] cursor-pointer"
           >
             <Check className="h-4 w-4" />
             Submit attendance

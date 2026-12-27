@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { NAV_ITEMS } from "./navigation";
 import { useAuth } from "../../features/auth/AuthContext";
 import { getAllowedNavPaths } from "../../lib/permissions";
@@ -44,16 +44,23 @@ export default function Sidebar({ isOpen }) {
 
 function NavItem({ item }) {
   const Icon = item.icon;
+  const { pathname } = useLocation();
+
   return (
     <NavLink
       to={`/${item.path}`}
-      className={({ isActive }) =>
-        `flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-          isActive
-            ? "bg-[#154d78]/10 text-[#154d78]"
-            : "text-gray-600 hover:bg-gray-50"
-        }`
-      }
+      end={item.path === "dashboard"}
+      className={({ isActive }) => {
+        const isDashboardAlias =
+          item.path === "dashboard" && pathname === "/admin/dashboard";
+        const isCurrentPage = isActive || isDashboardAlias;
+
+        return `flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors cursor-pointer ${
+          isCurrentPage
+            ? "bg-[#154d78]/10 font-semibold text-[#154d78]"
+            : "font-medium text-gray-600 hover:bg-gray-50 hover:text-[#154d78]"
+        }`;
+      }}
     >
       <span className="flex items-center gap-3">
         <Icon className="h-4 w-4" strokeWidth={2} />

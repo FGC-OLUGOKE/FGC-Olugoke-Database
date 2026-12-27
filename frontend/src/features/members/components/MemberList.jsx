@@ -176,7 +176,7 @@ export default function MemberList({ members = [], onView }) {
               onClick={() =>
                 setPage((p) => Math.max(1, p - 1))
               }
-              className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
             >
               Previous
             </button>
@@ -187,7 +187,7 @@ export default function MemberList({ members = [], onView }) {
               onClick={() =>
                 setPage((p) => Math.min(totalPages, p + 1))
               }
-              className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
             >
               Next
             </button>

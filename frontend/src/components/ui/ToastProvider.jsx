@@ -179,7 +179,7 @@ function ToastItem({ toast, onDismiss }) {
               toast.action.onClick();
               dismiss();
             }}
-            className={`mt-2 text-sm font-semibold ${variant.actionClass}`}
+            className={`${`mt-2 text-sm font-semibold ${variant.actionClass}`} cursor-pointer`}
           >
             {toast.action.label}
           </button>
@@ -189,7 +189,7 @@ function ToastItem({ toast, onDismiss }) {
         type="button"
         onClick={dismiss}
         aria-label="Dismiss notification"
-        className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78]"
+        className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78] cursor-pointer"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </button>

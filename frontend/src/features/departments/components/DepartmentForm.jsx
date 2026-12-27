@@ -164,7 +164,7 @@ export default function DepartmentForm({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600"
+            className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
             aria-label="Close"
           >
             <X className="h-5 w-5" />

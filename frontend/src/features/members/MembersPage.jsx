@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Inbox } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
 
 import SearchBar from "./components/SearchBar";
 import StatsCards from "./components/StatsCards";
 import MemberList from "./components/MemberList";
-import MemberDetailsDrawer from "./components/MemberDetailsDrawer";
+import MemberProfilePage from "./components/MemberProfilePage";
 import MemberForm from "./components/MemberForm";
 import AssignMemberDrawer from "./components/AssignMemberDrawer";
 
@@ -12,7 +12,6 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import Drawer from "../../components/ui/Drawer";
-import Input from "../../components/ui/Input";
 import Select from "../../components/ui/Select";
 import MultiSelect from "../../components/ui/MultiSelect";
 import FloatingActionButton from "../../components/ui/FloatingActionButton";
@@ -42,7 +41,6 @@ import {
   canRequestMemberDelete,
   canAssignMembersToDepartment,
   isCategoryAdmin,
-  isDepartmentAdmin,
   isSuperAdmin,
   getRoleLabel,
   canPromoteDemoteMembers,
@@ -55,6 +53,8 @@ import { getCached } from "../../lib/apiClient";
 export default function MembersPage() {
   const toast = useToast();
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const { memberId } = useParams();
 
   const [members, setMembers] = useState(() => getCached("/members/") || []);
   const [loading, setLoading] = useState(() => !getCached("/members/"));
@@ -64,9 +64,6 @@ export default function MembersPage() {
   const [department, setDepartment] = useState("All Departments");
   const [status, setStatus] = useState("All Status");
   const [sort, setSort] = useState("az");
-
-  const [selectedMember, setSelectedMember] = useState(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   const [formMember, setFormMember] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -177,6 +174,8 @@ export default function MembersPage() {
   const scopedMembers = useMemo(() => {
     return getScopedMembers(user, members);
   }, [user, members]);
+  const selectedMember =
+    scopedMembers.find((member) => String(member.id) === memberId) || null;
 
   const filteredMembers = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -241,12 +240,7 @@ export default function MembersPage() {
   }, [scopedMembers, search, category, department, status, sort]);
 
   function handleView(member) {
-    setSelectedMember(member);
-    setIsDrawerOpen(true);
-  }
-
-  function handleCloseDrawer() {
-    setIsDrawerOpen(false);
+    navigate(`/members/${encodeURIComponent(member.id)}`);
   }
 
   function handleAddNew() {
@@ -257,7 +251,6 @@ export default function MembersPage() {
   function handleEdit(member) {
     setFormMember(member);
     setIsFormOpen(true);
-    setIsDrawerOpen(false);
   }
 
   function handleCloseForm() {
@@ -341,7 +334,6 @@ export default function MembersPage() {
 
   function handleDelete(member) {
     setMemberPendingDelete(member);
-    setIsDrawerOpen(false);
   }
 
   function handleCancelDelete() {
@@ -364,6 +356,7 @@ export default function MembersPage() {
         );
 
         setMemberPendingDelete(null);
+        navigate("/members", { replace: true });
         return;
       }
 
@@ -450,7 +443,6 @@ export default function MembersPage() {
 
   function handleRequestRemoveFromDepartment(member) {
     setMemberPendingRemoval(member);
-    setIsDrawerOpen(false);
   }
 
   function handleCancelRemoval() {
@@ -463,24 +455,32 @@ export default function MembersPage() {
     try {
       await removeMemberFromDepartment(memberPendingRemoval.id, user.scope);
 
+      const currentDepartments = Array.isArray(
+        memberPendingRemoval.departments,
+      )
+        ? memberPendingRemoval.departments
+        : [];
+      const updatedMember = {
+        ...memberPendingRemoval,
+        departments: currentDepartments.filter((item) => item !== user.scope),
+      };
+
       setMembers((previous) =>
         previous.map((member) => {
           if (member.id !== memberPendingRemoval.id) {
             return member;
           }
 
-          const currentDepartments = Array.isArray(member.departments)
-            ? member.departments
-            : [];
-
           return {
             ...member,
-            departments: currentDepartments.filter(
-              (item) => item !== user.scope,
-            ),
+            departments: updatedMember.departments,
           };
         }),
       );
+
+      if (!getScopedMembers(user, [updatedMember]).length) {
+        navigate("/members", { replace: true });
+      }
 
       toast.success(
         `${memberPendingRemoval.firstName} ${memberPendingRemoval.lastName} removed from ${user.scope}`,
@@ -507,8 +507,6 @@ export default function MembersPage() {
       category: "",
       department_ids: [],
     });
-
-    setIsDrawerOpen(false);
   }
 
   function handleCancelPromote() {
@@ -578,7 +576,6 @@ export default function MembersPage() {
 
   function handleDemoteToMember(member) {
     setMemberPendingDemote(member);
-    setIsDrawerOpen(false);
   }
 
   function handleCancelDemote() {
@@ -631,97 +628,119 @@ export default function MembersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Members</h1>
-
-          <p className="mt-1 text-sm text-gray-500">
-            {user
-              ? `Viewing as ${getRoleLabel(
-                  user,
-                )} — showing members within your scope.`
-              : "Manage all church members from one place."}
-          </p>
-        </div>
-
-        <div className="hidden md:inline-block">
-          {showAddButton && (
+      {memberId ? (
+        loading ? (
+          <LoadingState label="Loading member profile..." />
+        ) : selectedMember ? (
+          <MemberProfilePage
+            member={selectedMember}
+            onEdit={showEditAction ? handleEdit : undefined}
+            onDelete={showDeleteAction ? handleDelete : undefined}
+            onRemoveFromDepartment={
+              showAssignButton ? handleRequestRemoveFromDepartment : undefined
+            }
+            onPromoteToAdmin={
+              showPromoteButton &&
+              canPromoteSelectedMember &&
+              !selectedMember.isAdmin
+                ? handlePromoteToAdmin
+                : undefined
+            }
+            onDemoteToMember={
+              showDemoteButton && selectedMember.isAdmin
+                ? handleDemoteToMember
+                : undefined
+            }
+            showSundaySchoolAttendance={isSuperAdmin(user)}
+          />
+        ) : (
+          <section className="rounded-2xl border border-gray-200 bg-white px-5 py-14 text-center shadow-sm">
+            <h1 className="text-lg font-semibold text-gray-900">
+              Member profile unavailable
+            </h1>
+            <p className="mt-2 text-sm text-gray-500">
+              This member may have been removed or may be outside your access.
+            </p>
             <Button
-              variant="primary"
-              onClick={handleAddNew}
-              className="hidden md:inline-flex sm:w-auto"
+              variant="secondary"
+              onClick={() => navigate("/members")}
+              className="mt-5"
             >
-              + New Member
+              Back to members
             </Button>
-          )}
-        </div>
-
-        {showAssignButton && (
-          <Button
-            variant="primary"
-            onClick={() => setIsAssignDrawerOpen(true)}
-            className="sm:w-auto"
-          >
-            + Add Existing Member
-          </Button>
-        )}
-      </div>
-
-      {showAddButton && (
-        <FloatingActionButton
-          label="New Member"
-          storageKey="members-create"
-          onClick={handleAddNew}
-        />
-      )}
-
-      {loading ? (
-        <LoadingState label="Loading members..." />
+          </section>
+        )
       ) : (
         <>
-          <StatsCards members={scopedMembers} />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h1 className="text-2xl font-semibold text-gray-900">Members</h1>
 
-          <SearchBar
-            search={search}
-            onSearchChange={setSearch}
-            category={category}
-            onCategoryChange={setCategory}
-            department={department}
-            onDepartmentChange={setDepartment}
-            status={status}
-            onStatusChange={setStatus}
-            sort={sort}
-            onSortChange={setSort}
-            isSuperAdmin={user?.role === "super_admin"}
-          />
+              <p className="mt-1 text-sm text-gray-500">
+                {user
+                  ? `Viewing as ${getRoleLabel(
+                      user,
+                    )} — showing members within your scope.`
+                  : "Manage all church members from one place."}
+              </p>
+            </div>
 
-          <MemberList members={filteredMembers} onView={handleView} />
+            <div className="hidden md:inline-block">
+              {showAddButton && (
+                <Button
+                  variant="primary"
+                  onClick={handleAddNew}
+                  className="hidden md:inline-flex sm:w-auto"
+                >
+                  + New Member
+                </Button>
+              )}
+            </div>
+
+            {showAssignButton && (
+              <Button
+                variant="primary"
+                onClick={() => setIsAssignDrawerOpen(true)}
+                className="sm:w-auto"
+              >
+                + Add Existing Member
+              </Button>
+            )}
+          </div>
+
+          {showAddButton && (
+            <FloatingActionButton
+              label="New Member"
+              storageKey="members-create"
+              onClick={handleAddNew}
+            />
+          )}
+
+          {loading ? (
+            <LoadingState label="Loading members..." />
+          ) : (
+            <>
+              <StatsCards members={scopedMembers} />
+
+              <SearchBar
+                search={search}
+                onSearchChange={setSearch}
+                category={category}
+                onCategoryChange={setCategory}
+                department={department}
+                onDepartmentChange={setDepartment}
+                status={status}
+                onStatusChange={setStatus}
+                sort={sort}
+                onSortChange={setSort}
+                isSuperAdmin={user?.role === "super_admin"}
+              />
+
+              <MemberList members={filteredMembers} onView={handleView} />
+            </>
+          )}
         </>
       )}
-
-      <MemberDetailsDrawer
-        member={selectedMember}
-        isOpen={isDrawerOpen}
-        onClose={handleCloseDrawer}
-        onEdit={showEditAction ? handleEdit : undefined}
-        onDelete={showDeleteAction ? handleDelete : undefined}
-        onRemoveFromDepartment={
-          showAssignButton ? handleRequestRemoveFromDepartment : undefined
-        }
-        onPromoteToAdmin={
-          showPromoteButton &&
-          canPromoteSelectedMember &&
-          !selectedMember?.isAdmin
-            ? handlePromoteToAdmin
-            : undefined
-        }
-        onDemoteToMember={
-          showDemoteButton && selectedMember?.isAdmin
-            ? handleDemoteToMember
-            : undefined
-        }
-        showSundaySchoolAttendance={isSuperAdmin(user)}
-      />
 
       {showAddButton && (
         <MemberForm

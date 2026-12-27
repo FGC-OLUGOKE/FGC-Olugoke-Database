@@ -103,7 +103,7 @@ export default function ForgotPasswordPage() {
 
             <a
               href="/"
-              className="mt-6 flex items-center justify-center gap-2 text-sm font-medium text-[#154d78] hover:underline"
+              className="mt-6 flex items-center justify-center gap-2 text-sm font-medium text-[#154d78] hover:underline cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
               Back to sign in

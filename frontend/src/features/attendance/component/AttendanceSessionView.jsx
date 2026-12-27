@@ -42,12 +42,12 @@ export default function AttendanceSessionView({
 
   return (
     <div className="space-y-5 pb-4">
-      <AttendanceNavigation />
+      <AttendanceNavigation onRecordClick={onBack} />
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <button
           type="button"
           onClick={onBack}
-          className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-[#154d78]"
+          className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-[#154d78] cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
           All attendance
@@ -229,11 +229,11 @@ function TabButton({ active, onClick, children }) {
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+      className={`${`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
         active
           ? "bg-white text-[#154d78] shadow-sm"
           : "text-gray-500 hover:text-gray-800"
-      }`}
+      }`} cursor-pointer`}
     >
       {children}
     </button>
@@ -278,7 +278,7 @@ function DateField({ value, onChange, disabled }) {
           type="button"
           onClick={openPicker}
           disabled={disabled}
-          className="flex h-11 w-full items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 text-left transition hover:border-[#154d78] hover:bg-white focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 disabled:cursor-not-allowed disabled:opacity-70"
+          className="flex h-11 w-full items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 text-left transition hover:border-[#154d78] hover:bg-white focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
         >
           <CalendarDays className="h-4 w-4 shrink-0 text-[#154d78]" />
           <span className="text-sm font-medium text-gray-800">

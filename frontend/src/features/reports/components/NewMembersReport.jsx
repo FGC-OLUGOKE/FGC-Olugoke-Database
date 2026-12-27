@@ -88,7 +88,7 @@ export default function NewMembersReport({ newMembers, breakdown, period }) {
                 key={m.id}
                 type="button"
                 onClick={() => navigate("/members")}
-                className="flex items-center gap-3 rounded-lg border border-gray-100 p-3 text-left hover:bg-gray-50/60"
+                className="flex items-center gap-3 rounded-lg border border-gray-100 p-3 text-left hover:bg-gray-50/60 cursor-pointer"
               >
                 <Avatar firstName={m.firstName} lastName={m.lastName} photoUrl={m.photoUrl} className="h-9 w-9 text-xs" />
                 <div className="min-w-0 flex-1">

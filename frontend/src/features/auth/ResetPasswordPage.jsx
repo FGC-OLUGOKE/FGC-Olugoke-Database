@@ -97,7 +97,7 @@ export default function ResetPasswordPage({ token = "", firstLogin = false }) {
                     type="button"
                     onClick={() => setShowNewPassword((visible) => !visible)}
                     aria-label={showNewPassword ? "Hide new password" : "Show new password"}
-                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700"
+                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
                   >
                     {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -126,7 +126,7 @@ export default function ResetPasswordPage({ token = "", firstLogin = false }) {
                     type="button"
                     onClick={() => setShowConfirmPassword((visible) => !visible)}
                     aria-label={showConfirmPassword ? "Hide confirmation password" : "Show confirmation password"}
-                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700"
+                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -153,7 +153,7 @@ export default function ResetPasswordPage({ token = "", firstLogin = false }) {
 
             <a
               href="/"
-              className="mt-6 block text-center text-sm font-medium text-[#154d78] hover:underline"
+              className="mt-6 block text-center text-sm font-medium text-[#154d78] hover:underline cursor-pointer"
             >
               Back to sign in
             </a>

@@ -115,7 +115,7 @@ export default function Drawer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>

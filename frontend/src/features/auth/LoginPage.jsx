@@ -129,7 +129,7 @@ export default function LoginPage() {
               </div>
 
               <div className="text-right">
-                <a href="/forgot-password" className="text-sm font-medium text-[#154d78] hover:underline">
+                <a href="/forgot-password" className="text-sm font-medium text-[#154d78] hover:underline cursor-pointer">
                   Forgot password?
                 </a>
               </div>

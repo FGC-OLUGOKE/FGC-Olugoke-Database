@@ -18,7 +18,7 @@ export default function BirthdayCard({ member, birthday, onView, onEdit }) {
         <button
           type="button"
           onClick={() => onView(member)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
         >
           <Avatar
             firstName={member.firstName}
@@ -42,7 +42,7 @@ export default function BirthdayCard({ member, birthday, onView, onEdit }) {
             <button
               type="button"
               aria-label="Actions"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>

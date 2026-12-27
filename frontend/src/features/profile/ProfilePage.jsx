@@ -77,7 +77,7 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={() => navigate("/sunday-school")}
-            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-[#154d78]"
+            className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-[#154d78] cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Sunday School

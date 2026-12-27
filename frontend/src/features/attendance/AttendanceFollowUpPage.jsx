@@ -514,7 +514,7 @@ export default function AttendanceFollowUpPage() {
                 onClick={() => setSelectedCase(null)}
                 disabled={isSaving}
                 aria-label="Close follow-up form"
-                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
+                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>

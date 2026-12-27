@@ -158,7 +158,7 @@ export default function AttendanceMemberList({
                     type="button"
                     onClick={() => setGuestEntryOpen((isOpen) => !isOpen)}
                     aria-expanded={guestEntryOpen}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50 cursor-pointer"
                 >
                     <span className="flex min-w-0 items-center gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#154d78]/10 text-[#154d78]">
@@ -223,7 +223,7 @@ export default function AttendanceMemberList({
                                             onClick={() =>
                                                 onRemoveUnregistered(attendee.id)
                                             }
-                                            className="rounded p-0.5 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b]"
+                                            className="rounded p-0.5 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b] cursor-pointer"
                                         >
                                             <X className="h-3.5 w-3.5" />
                                         </button>
@@ -304,13 +304,13 @@ function AttendanceButton({
             type="button"
             onClick={onClick}
             aria-pressed={active}
-            className={`flex min-h-10 flex-1 items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
+            className={`${`flex min-h-10 flex-1 items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
                 active
                     ? isPresent
                         ? "border-emerald-600 bg-emerald-600 text-white"
                         : "border-red-600 bg-red-600 text-white"
                     : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-            }`}
+            }`} cursor-pointer`}
         >
             {label}
         </button>
@@ -340,11 +340,11 @@ function MobileAttendanceControls({ status, onChange }) {
                 }
                 aria-pressed={currentStatus === "present"}
                 onClick={() => toggleStatus("present")}
-                className={`flex h-10 items-center justify-center gap-2 rounded-lg border text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
+                className={`${`flex h-10 items-center justify-center gap-2 rounded-lg border text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
                     currentStatus === "present"
                         ? "border-emerald-600 bg-emerald-600 text-white"
                         : "border-gray-200 bg-gray-50 text-gray-400 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600"
-                }`}
+                }`} cursor-pointer`}
             >
                 <Check
                     className="h-4 w-4"
@@ -362,11 +362,11 @@ function MobileAttendanceControls({ status, onChange }) {
                 }
                 aria-pressed={currentStatus === "absent"}
                 onClick={() => toggleStatus("absent")}
-                className={`flex h-10 items-center justify-center gap-2 rounded-lg border text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
+                className={`${`flex h-10 items-center justify-center gap-2 rounded-lg border text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 ${
                     currentStatus === "absent"
                         ? "border-red-600 bg-red-600 text-white"
                         : "border-gray-200 bg-gray-50 text-gray-400 hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-                }`}
+                }`} cursor-pointer`}
             >
                 <X
                     className="h-4 w-4"

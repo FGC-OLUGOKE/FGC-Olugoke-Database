@@ -67,7 +67,7 @@ export default function AttendanceLanding({
                     ? onSelectType(type.id)
                     : navigate(`/attendance/sessions?type=${encodeURIComponent(type.id)}`)
                 }
-                className="group flex min-h-56 flex-col rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#154d78]/30 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78]"
+                className="group flex min-h-56 flex-col rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#154d78]/30 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78] cursor-pointer"
               >
                 <div className="flex w-full items-center justify-between">
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">
@@ -100,7 +100,7 @@ export default function AttendanceLanding({
           <button
             type="button"
             onClick={() => navigate("/sunday-school")}
-            className="group flex min-h-56 flex-col rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#154d78]/30 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78]"
+            className="group flex min-h-56 flex-col rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#154d78]/30 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#154d78] cursor-pointer"
           >
             <div className="flex w-full items-center justify-between">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#154d78]/10 text-[#154d78]">

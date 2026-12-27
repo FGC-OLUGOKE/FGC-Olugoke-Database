@@ -71,7 +71,7 @@ export default function App() {
 
             <Route path="admin/dashboard" element={<DashboardPage />} />
 
-            <Route path="members" element={<MembersPage />} />
+            <Route path="members/:memberId?" element={<MembersPage />} />
 
             <Route
               path="departments"

@@ -9,6 +9,7 @@ import { apiErrorMessage, clearGetCache, getCached } from "../../lib/apiClient";
 import { getScopedMembers } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthContext";
 import { getMembers } from "../members/api";
+import AttendanceNavigation from "./component/AttendanceNavigation";
 import {
   createAttendanceSession,
   getAttendanceHistory,
@@ -203,6 +204,20 @@ export default function AttendancePage() {
     setCategoryFilter("");
     setEditingSessionId(existingSession?.id || null);
     setSessionStatus(existingSession?.status || "draft");
+  }
+
+  function returnToAttendanceLanding() {
+    navigate("/attendance", { replace: true });
+    setSelectedType(null);
+    setCheckpoint("pre-sermon");
+    setDate(today());
+    setAttendance({});
+    setUnregistered([]);
+    setNewAttendee("");
+    setSearch("");
+    setCategoryFilter("");
+    setEditingSessionId(null);
+    setSessionStatus("draft");
   }
 
   function changeCheckpoint(nextCheckpoint) {
@@ -403,6 +418,7 @@ export default function AttendancePage() {
   if (!selectedType) {
     return (
       <>
+        <AttendanceNavigation onRecordClick={returnToAttendanceLanding} />
         {historyLoadError && (
           <InlineLoadError
             title="Attendance history is unavailable"
@@ -437,7 +453,7 @@ export default function AttendancePage() {
         checkpoint={checkpoint}
         date={date}
         onDateChange={setDate}
-        onBack={() => setSelectedType(null)}
+        onBack={returnToAttendanceLanding}
         onCheckpointChange={changeCheckpoint}
         totals={totals}
         visibleMembers={visibleMembers}

@@ -7,9 +7,9 @@ export default function Toggle({ label, checked, onChange }) {
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+        className={`${`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
           checked ? "bg-[#154d78]" : "bg-gray-200"
-        }`}
+        }`} cursor-pointer`}
       >
         <span
           className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${

@@ -73,7 +73,7 @@ export default function Navbar({
               type="button"
               onClick={onMenuClick}
               aria-label="Open menu"
-              className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/10 md:hidden"
+              className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/10 md:hidden cursor-pointer"
             >
               <Menu
                 className="h-5 w-5"
@@ -104,7 +104,7 @@ export default function Navbar({
                 <button
                   type="button"
                   aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/10"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/10 cursor-pointer"
                 >
                   <Bell className="h-5 w-5" />
                   {unreadCount > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#d6b447] px-1 text-[10px] font-bold text-gray-900">{unreadCount}</span>}
@@ -121,7 +121,7 @@ export default function Navbar({
                       key={notification.id}
                       type="button"
                       onClick={() => { handleNotificationClick(notification); close(); }}
-                      className={`w-full border-b border-gray-50 px-3 py-3 text-left hover:bg-gray-50 ${notification.readAt ? "bg-white" : "bg-blue-50/60"}`}
+                      className={`${`w-full border-b border-gray-50 px-3 py-3 text-left hover:bg-gray-50 ${notification.readAt ? "bg-white" : "bg-blue-50/60"}`} cursor-pointer`}
                     >
                       <p className="text-sm font-medium text-gray-900">{notification.title}</p>
                       <p className="mt-1 text-xs text-gray-600">{notification.message}</p>

@@ -274,11 +274,11 @@ export default function MemberAttendanceCalendar({
                 type="button"
                 onClick={() => setFilter(option.id)}
                 aria-pressed={filter === option.id}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                className={`${`rounded-md px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
                   filter === option.id
                     ? "bg-white text-[#154d78] shadow-sm"
                     : "text-gray-500 hover:text-gray-800"
-                }`}
+                }`} cursor-pointer`}
               >
                 {option.label}
               </button>
@@ -322,7 +322,7 @@ export default function MemberAttendanceCalendar({
                 type="button"
                 onClick={() => changeMonth(-1)}
                 aria-label="Previous month"
-                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -343,7 +343,7 @@ export default function MemberAttendanceCalendar({
                 type="button"
                 onClick={() => changeMonth(1)}
                 aria-label="Next month"
-                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -382,13 +382,13 @@ export default function MemberAttendanceCalendar({
                     aria-label={`${viewedMonth.toLocaleDateString("en-US", {
                       month: "long",
                     })} ${day}${dayRecords.length ? `, ${dayRecords.length} attendance records` : ", no attendance records"}`}
-                    className={`relative flex aspect-square min-h-9 flex-col items-center justify-center gap-1 rounded-lg text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#154d78] ${
+                    className={`${`relative flex aspect-square min-h-9 flex-col items-center justify-center gap-1 rounded-lg text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#154d78] ${
                       isSelected
                         ? "bg-[#154d78]/10 font-semibold text-[#154d78]"
                         : isToday
                           ? "font-semibold text-[#154d78] ring-1 ring-inset ring-[#154d78]/30"
                           : "text-gray-700 hover:bg-gray-50"
-                    }`}
+                    }`} cursor-pointer`}
                   >
                     <span>{day}</span>
                     {dayRecords.length > 0 && (

@@ -134,7 +134,7 @@ export default function ChangePasswordPage() {
             <button
               type="button"
               onClick={() => navigate("/profile")}
-              className="mt-6 block w-full text-center text-sm font-medium text-[#154d78] hover:underline"
+              className="mt-6 block w-full text-center text-sm font-medium text-[#154d78] hover:underline cursor-pointer"
             >
               Back to profile
             </button>
@@ -166,7 +166,7 @@ function PasswordField({ id, label, value, onChange, visible, onToggle, autoComp
           type="button"
           onClick={onToggle}
           aria-label={toggleLabel}
-          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
         >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>

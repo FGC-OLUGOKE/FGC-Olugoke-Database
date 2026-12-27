@@ -8,7 +8,7 @@ export default function SectionCard({ title, actionLabel, onAction, headerConten
           <button
             type="button"
             onClick={onAction}
-            className="shrink-0 text-sm font-medium text-[#154d78] hover:underline"
+            className="shrink-0 text-sm font-medium text-[#154d78] hover:underline cursor-pointer"
           >
             {actionLabel}
           </button>

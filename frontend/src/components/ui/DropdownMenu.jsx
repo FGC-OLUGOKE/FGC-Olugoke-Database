@@ -139,7 +139,7 @@ export default function DropdownMenu({ trigger, children, width = DEFAULT_WIDTH 
 
   return (
     <>
-      <div ref={triggerRef} onClick={toggleMenu} className="inline-flex">
+      <div ref={triggerRef} onClick={toggleMenu} className="inline-flex cursor-pointer">
         {trigger}
       </div>
 
@@ -171,11 +171,11 @@ export function DropdownMenuItem({ icon: Icon, label, onClick, variant = "defaul
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
+      className={`${`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
         isDanger
           ? "text-[#9e263b] hover:bg-[#9e263b]/5"
           : "text-gray-700 hover:bg-gray-50"
-      }`}
+      }`} cursor-pointer`}
     >
       {Icon && <Icon className="h-4 w-4" strokeWidth={2} />}
       {label}

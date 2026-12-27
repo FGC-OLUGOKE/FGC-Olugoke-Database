@@ -24,7 +24,7 @@ export default function DepartmentList({
           key={dept.id}
           type="button"
           onClick={() => onSelect?.(dept)}
-          className="group relative flex min-h-[210px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white text-left shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-1 hover:border-[#154d78]/20 hover:shadow-[0_12px_30px_rgba(21,77,120,0.10)] focus:outline-none focus:ring-2 focus:ring-[#154d78]/30"
+          className="group relative flex min-h-[210px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white text-left shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-1 hover:border-[#154d78]/20 hover:shadow-[0_12px_30px_rgba(21,77,120,0.10)] focus:outline-none focus:ring-2 focus:ring-[#154d78]/30 cursor-pointer"
         >
           {/* Top accent */}
           <div className="h-1 w-full bg-[#154d78]" />

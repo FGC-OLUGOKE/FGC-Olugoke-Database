@@ -90,7 +90,7 @@ export default function AssignMemberDrawer({ isOpen, onClose, departmentName, me
                   <button
                     type="button"
                     onClick={() => onAssign(m)}
-                    className="shrink-0 rounded-lg border border-[#154d78]/30 bg-[#154d78]/5 px-3 py-1.5 text-xs font-medium text-[#154d78] hover:bg-[#154d78]/10"
+                    className="shrink-0 rounded-lg border border-[#154d78]/30 bg-[#154d78]/5 px-3 py-1.5 text-xs font-medium text-[#154d78] hover:bg-[#154d78]/10 cursor-pointer"
                   >
                     Add
                   </button>

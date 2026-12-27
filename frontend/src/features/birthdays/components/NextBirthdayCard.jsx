@@ -13,7 +13,7 @@ export default function NextBirthdayCard({ entry, onSelect }) {
       <button
         type="button"
         onClick={() => onSelect(member)}
-        className="flex w-full flex-col items-center gap-4 rounded-xl p-2 text-center transition-colors hover:bg-gray-50 sm:flex-row sm:text-left"
+        className="flex w-full flex-col items-center gap-4 rounded-xl p-2 text-center transition-colors hover:bg-gray-50 sm:flex-row sm:text-left cursor-pointer"
       >
         <Avatar
           firstName={member.firstName}

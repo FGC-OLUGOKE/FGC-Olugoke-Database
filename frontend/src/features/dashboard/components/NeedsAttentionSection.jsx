@@ -60,7 +60,7 @@ export default function NeedsAttentionSection({ alerts }) {
                 type="button"
                 onClick={() => setSearchTerm("")}
                 aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition hover:text-gray-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition hover:text-gray-600 cursor-pointer"
               >
                 <X className="h-4 w-4" strokeWidth={2} />
               </button>
@@ -102,7 +102,7 @@ export default function NeedsAttentionSection({ alerts }) {
                           type="button"
                           onClick={() => toggleAlert(alert.id)}
                           aria-expanded={isExpanded}
-                          className="flex w-full items-center justify-between gap-2 text-left"
+                          className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
                         >
                           <span className="truncate text-sm font-medium text-gray-900">
                             {alert.title}

@@ -346,7 +346,7 @@ export default function ApprovalRequestsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedRequest(request)}
-                  className="flex w-full items-center justify-between gap-4 p-4 text-left focus:outline-none focus:ring-0"
+                  className="flex w-full items-center justify-between gap-4 p-4 text-left focus:outline-none focus:ring-0 cursor-pointer"
                   aria-label={`View details for ${request.memberName}`}
                 >
                   <div className="min-w-0">
@@ -664,7 +664,7 @@ function RequestHistoryList({ requests, onSelect }) {
           <button
             type="button"
             onClick={() => onSelect(request)}
-                    className="w-full rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-[#154d78]/40 hover:shadow-sm focus:outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-[#154d78]/40 hover:shadow-sm focus:outline-none focus:ring-0 cursor-pointer"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">

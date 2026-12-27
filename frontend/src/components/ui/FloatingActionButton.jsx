@@ -110,7 +110,7 @@ export default function FloatingActionButton({ onClick, label, storageKey }) {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onClick={handleClick}
-      className="fixed z-[40] flex h-14 w-14 touch-none select-none items-center justify-center rounded-full bg-[#154d78] text-white shadow-lg transition-[left,right,top,transform] duration-200 hover:bg-[#123f61] active:scale-95 md:hidden"
+      className="fixed z-[40] flex h-14 w-14 touch-none select-none items-center justify-center rounded-full bg-[#154d78] text-white shadow-lg transition-[left,right,top,transform] duration-200 hover:bg-[#123f61] active:scale-95 md:hidden cursor-pointer"
       style={{
         top: position.top,
         left: position.side === "left" ? EDGE_MARGIN : "auto",

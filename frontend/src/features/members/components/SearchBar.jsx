@@ -73,11 +73,11 @@ export default function SearchBar({
                 key={cat}
                 type="button"
                 onClick={() => onCategoryChange(cat)}
-                className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`${`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
                   active
                     ? "bg-[#154d78] text-white"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                }`}
+                }`} cursor-pointer`}
               >
                 {cat}
               </button>

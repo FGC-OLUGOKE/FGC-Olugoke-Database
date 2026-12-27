@@ -58,7 +58,7 @@ export default function BirthdayDetailModal({ member, birthday, isOpen, onClose,
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute right-3 top-3 z-10 rounded-lg bg-white/80 p-1.5 text-gray-400 backdrop-blur hover:bg-gray-100 hover:text-gray-600"
+          className="absolute right-3 top-3 z-10 rounded-lg bg-white/80 p-1.5 text-gray-400 backdrop-blur hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>

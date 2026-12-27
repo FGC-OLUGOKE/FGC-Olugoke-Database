@@ -21,7 +21,7 @@ export default function TodaysBirthdays({ entries, onSelect }) {
                 key={member.id}
                 type="button"
                 onClick={() => onSelect(member)}
-                className="flex items-center gap-3 rounded-lg border border-[#d6b447]/30 bg-[#d6b447]/5 p-3 text-left transition-colors hover:bg-[#d6b447]/10"
+                className="flex items-center gap-3 rounded-lg border border-[#d6b447]/30 bg-[#d6b447]/5 p-3 text-left transition-colors hover:bg-[#d6b447]/10 cursor-pointer"
               >
                 <Avatar
                   firstName={member.firstName}

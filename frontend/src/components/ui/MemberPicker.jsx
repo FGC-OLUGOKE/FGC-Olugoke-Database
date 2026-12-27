@@ -53,7 +53,7 @@ export default function MemberPicker({
         trigger={
           <button
             type="button"
-            className="flex w-full items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-left text-sm focus:border-[#154d78] focus:outline-none focus:ring-2 focus:ring-[#154d78]/20"
+            className="flex w-full items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-left text-sm focus:border-[#154d78] focus:outline-none focus:ring-2 focus:ring-[#154d78]/20 cursor-pointer"
           >
             <span className={value ? "text-gray-900" : "text-gray-400"}>
               {value || placeholder}
@@ -84,7 +84,7 @@ export default function MemberPicker({
                     onChange("");
                     close();
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-400 hover:bg-gray-50"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-400 hover:bg-gray-50 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                   Clear selection
@@ -105,7 +105,7 @@ export default function MemberPicker({
                         onChange(fullName);
                         close();
                       }}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
                     >
                       <Avatar
                         firstName={m.firstName}

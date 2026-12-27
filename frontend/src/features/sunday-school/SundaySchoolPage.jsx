@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowLeft,
   BookOpen,
   CalendarDays,
   ClipboardCheck,
@@ -23,6 +24,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../../components/ui/ToastProvider";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import InlineLoadError from "../../components/ui/InlineLoadError";
+import Select from "../../components/ui/Select";
 import { apiErrorMessage } from "../../lib/apiClient";
 import useEscapeKey from "../../hooks/useEscapeKey";
 import { isSundaySchoolTeacher, isSuperAdmin } from "../../lib/permissions";
@@ -867,6 +869,16 @@ export default function SundaySchoolPage() {
     <div className="space-y-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
+          {!isTeacher && (
+            <button
+              type="button"
+              onClick={() => navigate("/attendance")}
+              className="mb-3 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition hover:border-[#154d78]/30 hover:bg-[#154d78]/5 hover:text-[#154d78] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to attendance services
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <BookOpen className="h-6 w-6 text-[#154d78]" />
             <h1 className="text-2xl font-semibold text-gray-900">
@@ -959,7 +971,7 @@ export default function SundaySchoolPage() {
                 onClick={closeClassSetup}
                 disabled={setupProcessing || savingClass}
                 aria-label="Close class setup"
-                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1007,14 +1019,14 @@ export default function SundaySchoolPage() {
                     <button
                       type="button"
                       onClick={closeClassSetup}
-                      className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                      className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={savingClass}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:opacity-50 cursor-pointer"
                     >
                       {savingClass ? "Creating class..." : "Create and continue"}
                     </button>
@@ -1039,11 +1051,11 @@ export default function SundaySchoolPage() {
                         type="button"
                         aria-pressed={setupTeacherMode === mode}
                         onClick={() => setSetupTeacherMode(mode)}
-                        className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition ${
+                        className={`${`rounded-lg border px-3 py-2.5 text-sm font-medium transition ${
                           setupTeacherMode === mode
                             ? "border-[#154d78] bg-[#154d78]/5 text-[#154d78]"
                             : "border-gray-200 text-gray-600 hover:bg-gray-50"
-                        }`}
+                        }`} cursor-pointer`}
                       >
                         {label}
                       </button>
@@ -1052,32 +1064,25 @@ export default function SundaySchoolPage() {
 
                   {setupTeacherMode === "existing" && (
                     <div>
-                      <label
-                        htmlFor="setup-existing-teacher"
-                        className="mb-1.5 block text-sm font-medium text-gray-700"
-                      >
-                        Available teacher
-                      </label>
-                      <select
+                      <Select
+                        label="Available teacher"
                         id="setup-existing-teacher"
                         value={setupTeacherId}
                         onChange={(event) =>
                           setSetupTeacherId(event.target.value)
                         }
                         required
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10"
-                      >
-                        <option value="">
-                          {availableSetupTeachers.length
+                        disabled={availableSetupTeachers.length === 0}
+                        placeholder={
+                          availableSetupTeachers.length
                             ? "Choose a teacher"
-                            : "No available teacher accounts"}
-                        </option>
-                        {availableSetupTeachers.map((teacher) => (
-                          <option key={teacher.id} value={teacher.id}>
-                            {teacher.name} {teacher.email ? `(${teacher.email})` : ""}
-                          </option>
-                        ))}
-                      </select>
+                            : "No available teacher accounts"
+                        }
+                        options={availableSetupTeachers.map((teacher) => ({
+                          value: teacher.id,
+                          label: `${teacher.name}${teacher.email ? ` (${teacher.email})` : ""}`,
+                        }))}
+                      />
                       {availableSetupTeachers.length === 0 && (
                         <p className="mt-2 text-xs text-gray-500">
                           Create a teacher account or promote an existing member to continue.
@@ -1088,13 +1093,8 @@ export default function SundaySchoolPage() {
 
                   {setupTeacherMode === "promote" && (
                     <div>
-                      <label
-                        htmlFor="setup-member-teacher"
-                        className="mb-1.5 block text-sm font-medium text-gray-700"
-                      >
-                        Church member
-                      </label>
-                      <select
+                      <Select
+                        label="Church member"
                         id="setup-member-teacher"
                         value={setupMemberId}
                         onChange={(event) =>
@@ -1102,19 +1102,16 @@ export default function SundaySchoolPage() {
                         }
                         required
                         disabled={setupEligibleMembers.length === 0}
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#154d78] focus:ring-2 focus:ring-[#154d78]/10 disabled:bg-gray-100"
-                      >
-                        <option value="">
-                          {setupEligibleMembers.length
+                        placeholder={
+                          setupEligibleMembers.length
                             ? "Choose a member"
-                            : "No eligible members with email addresses"}
-                        </option>
-                        {setupEligibleMembers.map((member) => (
-                          <option key={member.id} value={member.id}>
-                            {memberName(member)} · {member.email}
-                          </option>
-                        ))}
-                      </select>
+                            : "No eligible members with email addresses"
+                        }
+                        options={setupEligibleMembers.map((member) => ({
+                          value: member.id,
+                          label: `${memberName(member)} · ${member.email}`,
+                        }))}
+                      />
                       <p className="mt-2 text-xs text-gray-500">
                         Members need an email address and cannot already have an admin account.
                       </p>
@@ -1171,7 +1168,7 @@ export default function SundaySchoolPage() {
                       type="button"
                       onClick={() => setClassSetupStep(3)}
                       disabled={setupProcessing}
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
                     >
                       Assign later
                     </button>
@@ -1185,7 +1182,7 @@ export default function SundaySchoolPage() {
                           (!setupTeacherName.trim() ||
                             !setupTeacherEmail.trim()))
                       }
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >
                       {setupProcessing
                         ? "Setting up teacher..."
@@ -1211,7 +1208,7 @@ export default function SundaySchoolPage() {
                     type="button"
                     onClick={() => setEnrollmentClass(setupClass)}
                     disabled={Boolean(actionLoading)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50 cursor-pointer"
                   >
                     <UserPlus className="h-4 w-4" />
                     Choose class members
@@ -1220,14 +1217,14 @@ export default function SundaySchoolPage() {
                     <button
                       type="button"
                       onClick={() => setClassSetupStep(4)}
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 cursor-pointer"
                     >
                       Skip for now
                     </button>
                     <button
                       type="button"
                       onClick={() => setClassSetupStep(4)}
-                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] cursor-pointer"
                     >
                       Continue
                     </button>
@@ -1270,7 +1267,7 @@ export default function SundaySchoolPage() {
                     <button
                       type="button"
                       onClick={closeClassSetup}
-                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60]"
+                      className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] cursor-pointer"
                     >
                       Finish
                     </button>
@@ -1318,7 +1315,7 @@ export default function SundaySchoolPage() {
                   setSetupMemberId("");
                   setClassSetupStep(1);
                 }}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60]"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 Set up class
@@ -1430,7 +1427,7 @@ export default function SundaySchoolPage() {
                         classItem.is_active === false ||
                         !attendanceWindowOpen
                       }
-                      className="pointer-events-auto relative mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="pointer-events-auto relative mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >
                       <ClipboardCheck className="h-4 w-4" />
                       {loadingClassId === classItem.id
@@ -1457,7 +1454,7 @@ export default function SundaySchoolPage() {
               setTeacherDirectoryOpen((isOpen) => !isOpen)
             }
             aria-expanded={teacherDirectoryOpen}
-            className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-gray-50 sm:px-5"
+            className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-gray-50 sm:px-5 cursor-pointer"
           >
             <span className="flex min-w-0 items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4a2969]/10 text-[#4a2969]">
@@ -1525,7 +1522,7 @@ export default function SundaySchoolPage() {
                                 Boolean(actionLoading) ||
                                 Boolean(teacherActionLoading)
                               }
-                              className="rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                              className="rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50 cursor-pointer"
                             >
                               Suspend
                             </button>
@@ -1539,7 +1536,7 @@ export default function SundaySchoolPage() {
                                 Boolean(actionLoading) ||
                                 Boolean(teacherActionLoading)
                               }
-                              className="rounded-lg border border-[#154d78]/20 px-3 py-2 text-xs font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
+                              className="rounded-lg border border-[#154d78]/20 px-3 py-2 text-xs font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50 cursor-pointer"
                             >
                               {teacherActionLoading === String(teacher.id)
                                 ? "Reactivating..."
@@ -1554,7 +1551,7 @@ export default function SundaySchoolPage() {
                               Boolean(actionLoading) ||
                               Boolean(teacherActionLoading)
                             }
-                            className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
+                            className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50 cursor-pointer"
                           >
                             Delete
                           </button>
@@ -1593,7 +1590,7 @@ export default function SundaySchoolPage() {
                 onClick={() =>
                   navigate(`/sunday-school/sessions/${session.id}`)
                 }
-                className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 text-left last:border-b-0 hover:bg-gray-50"
+                className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 text-left last:border-b-0 hover:bg-gray-50 cursor-pointer"
               >
                 <div>
                   <p className="font-medium text-gray-900">
@@ -1652,7 +1649,7 @@ export default function SundaySchoolPage() {
                 onClick={() => setManagedClassId(null)}
                 disabled={Boolean(actionLoading)}
                 aria-label="Close class management"
-                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1696,7 +1693,7 @@ export default function SundaySchoolPage() {
                           disabled={Boolean(actionLoading)}
                           title="Remove teacher"
                           aria-label={`Remove ${teacher.name} from this class`}
-                          className="shrink-0 rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b] disabled:opacity-40"
+                          className="shrink-0 rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-[#9e263b] disabled:opacity-40 cursor-pointer"
                         >
                           <UserMinus className="h-4 w-4" />
                         </button>
@@ -1707,7 +1704,7 @@ export default function SundaySchoolPage() {
 
                 {managedClass.is_active !== false && (
                   <div className="space-y-2">
-                    <select
+                    <Select
                       id={`teacher-select-${managedClass.id}`}
                       aria-label={`Select teacher for ${managedClass.name}`}
                       value={selectedTeachers[managedClass.id] || ""}
@@ -1718,19 +1715,16 @@ export default function SundaySchoolPage() {
                         }))
                       }
                       disabled={availableManagedTeachers.length === 0}
-                      className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-[#4a2969] focus:ring-2 focus:ring-[#4a2969]/10 disabled:cursor-not-allowed disabled:bg-gray-100"
-                    >
-                      <option value="">
-                        {availableManagedTeachers.length === 0
+                      placeholder={
+                        availableManagedTeachers.length === 0
                           ? "No available teachers"
-                          : "Choose a teacher"}
-                      </option>
-                      {availableManagedTeachers.map((teacher) => (
-                        <option key={teacher.id} value={teacher.id}>
-                          {teacher.name}
-                        </option>
-                      ))}
-                    </select>
+                          : "Choose a teacher"
+                      }
+                      options={availableManagedTeachers.map((teacher) => ({
+                        value: teacher.id,
+                        label: teacher.name,
+                      }))}
+                    />
                     <button
                       type="button"
                       onClick={() => handleAssignTeacher(managedClass)}
@@ -1739,7 +1733,7 @@ export default function SundaySchoolPage() {
                         Boolean(actionLoading) ||
                         availableManagedTeachers.length === 0
                       }
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#4a2969] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#392052] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#4a2969] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#392052] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                     >
                       <UserPlus className="h-4 w-4" />
                       {actionLoading === `teacher-${managedClass.id}`
@@ -1755,7 +1749,7 @@ export default function SundaySchoolPage() {
                   type="button"
                   onClick={() => setEnrollmentClass(managedClass)}
                   disabled={Boolean(actionLoading)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#154d78]/20 bg-[#154d78]/5 px-4 py-3 text-sm font-semibold text-[#154d78] transition hover:bg-[#154d78]/10 disabled:opacity-50 cursor-pointer"
                 >
                   <UserPlus className="h-4 w-4" />
                   Add members
@@ -1770,7 +1764,7 @@ export default function SundaySchoolPage() {
                   type="button"
                   onClick={() => toggleRoster(managedClass)}
                   aria-expanded={Boolean(isManagedRosterExpanded)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-gray-50 cursor-pointer"
                 >
                   <span className="flex items-center gap-3">
                     <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#154d78]/10 text-[#154d78]">
@@ -1844,7 +1838,7 @@ export default function SundaySchoolPage() {
                     handleEditClass(classToEdit);
                   }}
                   disabled={Boolean(actionLoading)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
                 >
                   <Pencil className="h-4 w-4" />
                   Edit
@@ -1858,7 +1852,7 @@ export default function SundaySchoolPage() {
                       handleArchiveClass(classToArchive);
                     }}
                     disabled={Boolean(actionLoading)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-medium text-[#9e263b] hover:bg-red-50 disabled:opacity-50 cursor-pointer"
                   >
                     <Archive className="h-4 w-4" />
                     Archive
@@ -1872,7 +1866,7 @@ export default function SundaySchoolPage() {
                       handleRestoreClass(classToRestore);
                     }}
                     disabled={Boolean(actionLoading)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#154d78]/20 bg-white px-3 py-2 text-sm font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#154d78]/20 bg-white px-3 py-2 text-sm font-medium text-[#154d78] hover:bg-blue-50 disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className="h-4 w-4" />
                     Restore
@@ -1883,7 +1877,7 @@ export default function SundaySchoolPage() {
                 type="button"
                 onClick={() => setManagedClassId(null)}
                 disabled={Boolean(actionLoading)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 hover:bg-white disabled:opacity-50"
+                className="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 hover:bg-white disabled:opacity-50 cursor-pointer"
               >
                 Done
               </button>
@@ -1930,7 +1924,7 @@ export default function SundaySchoolPage() {
                 onClick={() => setEnrollmentClass(null)}
                 disabled={Boolean(actionLoading)}
                 aria-label="Close member selection"
-                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2005,7 +1999,7 @@ export default function SundaySchoolPage() {
                         [enrollmentClass.id]: [],
                       }))
                     }
-                    className="text-sm font-medium text-[#9e263b] hover:underline"
+                    className="text-sm font-medium text-[#9e263b] hover:underline cursor-pointer"
                   >
                     Clear selection
                   </button>
@@ -2084,7 +2078,7 @@ export default function SundaySchoolPage() {
                 type="button"
                 onClick={() => setEnrollmentClass(null)}
                 disabled={Boolean(actionLoading)}
-                className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -2095,7 +2089,7 @@ export default function SundaySchoolPage() {
                   selectedForEnrollment.length === 0 ||
                   Boolean(actionLoading)
                 }
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               >
                 <UserPlus className="h-4 w-4" />
                 {actionLoading === `member-${enrollmentClass.id}`
@@ -2150,7 +2144,7 @@ export default function SundaySchoolPage() {
                 type="button"
                 onClick={() => setEditingClass(null)}
                 disabled={Boolean(actionLoading)}
-                className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700"
+                className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700 cursor-pointer"
               >
                 Cancel
               </button>
@@ -2158,7 +2152,7 @@ export default function SundaySchoolPage() {
               <button
                 type="submit"
                 disabled={Boolean(actionLoading)}
-                className="rounded-lg bg-[#154d78] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-[#154d78] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
                 {actionLoading.startsWith("edit-")
                   ? "Saving..."
@@ -2195,7 +2189,7 @@ export default function SundaySchoolPage() {
               type="button"
               onClick={closeRosterModal}
               aria-label="Close class roster"
-              className="absolute inset-0 bg-gray-950/50"
+              className="absolute inset-0 bg-gray-950/50 cursor-pointer"
             />
             <section
               role="dialog"
@@ -2228,7 +2222,7 @@ export default function SundaySchoolPage() {
                   type="button"
                   onClick={closeRosterModal}
                   aria-label="Close class roster"
-                  className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78]"
+                  className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#154d78] cursor-pointer"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>

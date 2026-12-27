@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Pagination from "../../../components/ui/Pagination";
 import { Check, ChevronDown, Search, UserPlus, Users, X } from "lucide-react";
 import Button from "../../../components/ui/Button";
@@ -26,15 +26,28 @@ export default function AttendanceMemberList({
     const [currentPage, setCurrentPage] = useState(1);
     const [guestEntryOpen, setGuestEntryOpen] = useState(false);
     const pageSize = 10;
-
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [members]);
+    const totalPages = Math.max(1, Math.ceil(members.length / pageSize));
+    const page = Math.min(currentPage, totalPages);
 
     const paginatedMembers = members.slice(
-        (currentPage - 1) * pageSize,
-        currentPage * pageSize
+        (page - 1) * pageSize,
+        page * pageSize
     );
+
+    function handleSearchChange(value) {
+        setCurrentPage(1);
+        onSearchChange(value);
+    }
+
+    function handleCategoryChange(value) {
+        setCurrentPage(1);
+        onCategoryFilterChange(value);
+    }
+
+    function handleSortChange(value) {
+        setCurrentPage(1);
+        onSortChange(value);
+    }
 
     function addGuest() {
         if (!newAttendee.trim()) return;
@@ -50,14 +63,14 @@ export default function AttendanceMemberList({
                     label="Find a member"
                     placeholder="Search members by name"
                     value={search}
-                    onChange={(event) => onSearchChange(event.target.value)}
+                    onChange={(event) => handleSearchChange(event.target.value)}
                 />
 
                 <Select
                     label="Category"
                     value={categoryFilter}
                     onChange={(event) =>
-                        onCategoryFilterChange(event.target.value)
+                        handleCategoryChange(event.target.value)
                     }
                     options={[
                         { value: "Adult", label: "Adults" },
@@ -72,7 +85,7 @@ export default function AttendanceMemberList({
                     label="Sort by"
                     value={sortBy}
                     onChange={(event) =>
-                        onSortChange(event.target.value)
+                        handleSortChange(event.target.value)
                     }
                     options={[
                         { value: "name", label: "Member name" },
@@ -145,12 +158,12 @@ export default function AttendanceMemberList({
             </div>
 
             <Pagination
-                page={currentPage}
+                page={page}
                 pageSize={pageSize}
                 totalItems={members.length}
                 itemLabel="members"
-                onPrev={() => setCurrentPage((page) => page - 1)}
-                onNext={() => setCurrentPage((page) => page + 1)}
+                onPrev={() => setCurrentPage((current) => Math.max(1, Math.min(current, totalPages) - 1))}
+                onNext={() => setCurrentPage((current) => Math.min(totalPages, Math.min(current, totalPages) + 1))}
             />
 
             <section className="mt-5 overflow-hidden rounded-xl border border-gray-200">

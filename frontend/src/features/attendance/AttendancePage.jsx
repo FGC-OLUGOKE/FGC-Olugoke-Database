@@ -26,6 +26,12 @@ import {
   today,
 } from "./attendanceUtils";
 
+function getPresentMemberIds(attendance = {}) {
+  return Object.entries(attendance)
+    .filter(([, status]) => status === "present")
+    .map(([memberId]) => memberId);
+}
+
 export default function AttendancePage() {
   const toast = useToast();
   const { user } = useAuth();
@@ -37,6 +43,8 @@ export default function AttendancePage() {
   const [checkpoint, setCheckpoint] = useState("pre-sermon");
   const [date, setDate] = useState(today);
   const [attendance, setAttendance] = useState({});
+  const [inheritedPreSermonPresentIds, setInheritedPreSermonPresentIds] =
+    useState([]);
   const [unregistered, setUnregistered] = useState([]);
   const [newAttendee, setNewAttendee] = useState("");
   const [search, setSearch] = useState("");
@@ -118,11 +126,27 @@ export default function AttendancePage() {
       return;
     }
 
+    const sessionDate = session.date || today();
+    const preSermonSession =
+      session.type === "sunday-service" &&
+      session.checkpoint === "post-sermon"
+        ? savedSessions.find(
+            (item) =>
+              item.type === "sunday-service" &&
+              (item.checkpoint || "single") === "pre-sermon" &&
+              item.date === sessionDate,
+          )
+        : null;
+    const inheritedPresentIds = getPresentMemberIds(
+      preSermonSession?.attendance,
+    );
+
     const frame = requestAnimationFrame(() => {
       setSelectedType(session.type);
       setCheckpoint(session.checkpoint || "single");
-      setDate(session.date || today());
+      setDate(sessionDate);
       setAttendance(session.attendance || {});
+      setInheritedPreSermonPresentIds(inheritedPresentIds);
       setUnregistered(session.unregisteredAttendees || []);
       setEditingSessionId(session.id);
       setSessionStatus(session.status || "saved");
@@ -133,10 +157,21 @@ export default function AttendancePage() {
 
   const scopedMembers = useMemo(() => getScopedMembers(user, members), [members, user]);
 
+  const inheritedPreSermonIdSet = useMemo(
+    () => new Set(inheritedPreSermonPresentIds),
+    [inheritedPreSermonPresentIds],
+  );
+
   const visibleMembers = useMemo(() => {
     const query = search.trim().toLowerCase();
     return scopedMembers
       .filter((member) => !categoryFilter || member.category === categoryFilter)
+      .filter(
+        (member) =>
+          selectedType !== "sunday-service" ||
+          checkpoint !== "post-sermon" ||
+          !inheritedPreSermonIdSet.has(String(member.id)),
+      )
       .filter((member) => memberName(member).toLowerCase().includes(query))
       .sort((a, b) => {
         if (sortBy === "status") {
@@ -144,28 +179,61 @@ export default function AttendancePage() {
         }
         return memberName(a).localeCompare(memberName(b));
       });
-  }, [attendance, categoryFilter, scopedMembers, search, sortBy]);
+  }, [
+    attendance,
+    categoryFilter,
+    checkpoint,
+    inheritedPreSermonIdSet,
+    scopedMembers,
+    search,
+    selectedType,
+    sortBy,
+  ]);
+
+  const attendanceForSession = useMemo(() => {
+    if (
+      selectedType !== "sunday-service" ||
+      checkpoint !== "post-sermon" ||
+      inheritedPreSermonIdSet.size === 0
+    ) {
+      return attendance;
+    }
+
+    const scopedMemberIds = new Set(
+      scopedMembers.map((member) => String(member.id)),
+    );
+    const inheritedAttendance = Object.fromEntries(
+      [...inheritedPreSermonIdSet]
+        .filter((memberId) => scopedMemberIds.has(memberId))
+        .map((memberId) => [memberId, "present"]),
+    );
+
+    return { ...attendance, ...inheritedAttendance };
+  }, [
+    attendance,
+    checkpoint,
+    inheritedPreSermonIdSet,
+    scopedMembers,
+    selectedType,
+  ]);
 
   const totals = useMemo(() => {
-  const statuses = Object.values(attendance);
+    const presentMembers = scopedMembers.filter(
+      (member) => attendanceForSession[member.id] === "present",
+    ).length;
+    const absentMembers = scopedMembers.filter(
+      (member) => attendanceForSession[member.id] === "absent",
+    ).length;
+    const notRecordedMembers =
+      scopedMembers.length - presentMembers - absentMembers;
 
-  const presentMembers = statuses.filter(
-    (status) => status === "present",
-  ).length;
-
-  const absentMembers = statuses.filter(
-    (status) => status === "absent",
-  ).length;
-
-  const notRecordedMembers = scopedMembers.length - presentMembers - absentMembers;
-
-  return {
-    total: scopedMembers.length + unregistered.length,
-    present: presentMembers + unregistered.length,
-    absent: absentMembers,
-    notRecorded: notRecordedMembers,
-  };
-}, [attendance, scopedMembers.length, unregistered.length]);
+    return {
+      total: scopedMembers.length + unregistered.length,
+      present: presentMembers + unregistered.length,
+      absent: absentMembers,
+      notRecorded: notRecordedMembers,
+    };
+  }, [attendanceForSession, scopedMembers, unregistered.length]);
 
   async function openType(typeId) {
     if (!isHistoryLoaded) {
@@ -173,17 +241,19 @@ export default function AttendancePage() {
       return;
     }
 
-    let currentSessions;
-    try {
-      clearGetCache();
-      currentSessions = await getAttendanceHistory();
-      setSavedSessions(currentSessions);
-      setHistoryLoadError("");
-    } catch (error) {
-      setHistoryLoadError(
-        apiErrorMessage(error, "Attendance history could not be refreshed."),
-      );
-      return;
+    let currentSessions = savedSessions;
+    if (historyLoadError) {
+      try {
+        clearGetCache();
+        currentSessions = await getAttendanceHistory();
+        setSavedSessions(currentSessions);
+        setHistoryLoadError("");
+      } catch (error) {
+        setHistoryLoadError(
+          apiErrorMessage(error, "Attendance history could not be refreshed."),
+        );
+        return;
+      }
     }
 
     const initialCheckpoint =
@@ -199,6 +269,7 @@ export default function AttendancePage() {
     setCheckpoint(initialCheckpoint);
     setDate(today());
     setAttendance(existingSession?.attendance || {});
+    setInheritedPreSermonPresentIds([]);
     setUnregistered(existingSession?.unregisteredAttendees || []);
     setSearch("");
     setCategoryFilter("");
@@ -212,6 +283,7 @@ export default function AttendancePage() {
     setCheckpoint("pre-sermon");
     setDate(today());
     setAttendance({});
+    setInheritedPreSermonPresentIds([]);
     setUnregistered([]);
     setNewAttendee("");
     setSearch("");
@@ -227,8 +299,23 @@ export default function AttendancePage() {
         (session.checkpoint || "single") === nextCheckpoint &&
         session.date === date,
     );
+    const preSermonSession = savedSessions.find(
+      (session) =>
+        session.type === "sunday-service" &&
+        (session.checkpoint || "single") === "pre-sermon" &&
+        session.date === date,
+    );
+    const preSermonAttendance =
+      checkpoint === "pre-sermon"
+        ? attendance
+        : preSermonSession?.attendance;
 
     setCheckpoint(nextCheckpoint);
+    setInheritedPreSermonPresentIds(
+      nextCheckpoint === "post-sermon"
+        ? getPresentMemberIds(preSermonAttendance)
+        : [],
+    );
     setAttendance(existingSession?.attendance || {});
     setUnregistered(existingSession?.unregisteredAttendees || []);
     setEditingSessionId(existingSession?.id || null);
@@ -311,7 +398,7 @@ export default function AttendancePage() {
         checkpoint,
         date,
         eventName: labelForType(selectedType, checkpoint),
-        attendance,
+        attendance: attendanceForSession,
         unregisteredAttendees: unregistered,
         totals,
       };
@@ -386,7 +473,7 @@ export default function AttendancePage() {
         checkpoint,
         date,
         eventName: labelForType(selectedType, checkpoint),
-        attendance,
+        attendance: attendanceForSession,
         unregisteredAttendees: unregistered,
         totals,
       };

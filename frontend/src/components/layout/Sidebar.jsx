@@ -33,7 +33,7 @@ export default function Sidebar({ isOpen }) {
         isOpen ? "w-60 border-r border-gray-200" : "w-0 border-r-0"
       }`}
     >
-      <nav className="flex h-full w-60 flex-col gap-1 overflow-y-auto p-3">
+      <nav className="flex h-full w-60 flex-col gap-2 overflow-y-auto p-3">
         {items.map((item) => (
           <NavItem key={item.path} item={item} />
         ))}

@@ -23,7 +23,7 @@ import PhotoUpload from "../../components/ui/PhotoUpload";
 
 import {
   getRoleLabel,
-  isSundaySchoolTeacher,
+  isSundaySchoolTeacherOnly,
 } from "../../lib/permissions";
 
 /**
@@ -44,7 +44,7 @@ export default function ProfilePage() {
   if (!user) return null;
 
   const roleLabel = getRoleLabel(user);
-  const isTeacher = isSundaySchoolTeacher(user);
+  const isTeacher = isSundaySchoolTeacherOnly(user);
 
   const isActive = !user.status || user.status === "Active";
 

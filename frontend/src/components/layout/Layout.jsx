@@ -13,7 +13,7 @@ import DropdownMenu, { DropdownMenuItem } from "../ui/DropdownMenu";
 import { useAuth } from "../../features/auth/AuthContext";
 import {
   getRoleLabel,
-  isSundaySchoolTeacher,
+  isSundaySchoolTeacherOnly,
 } from "../../lib/permissions";
 
 const SIDEBAR_WIDTH_PX = 240;
@@ -33,7 +33,7 @@ export default function Layout() {
   const [showTeacherLogoutConfirm, setShowTeacherLogoutConfirm] =
     useState(false);
 
-  const isTeacher = isSundaySchoolTeacher(user);
+  const isTeacher = isSundaySchoolTeacherOnly(user);
   const teacherName = user?.name || "Teacher";
 
   async function handleTeacherLogout() {

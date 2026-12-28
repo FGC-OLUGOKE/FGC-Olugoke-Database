@@ -86,6 +86,7 @@ export default function MembersPage() {
     department_id: "",
     category: "",
     department_ids: [],
+    is_sunday_school_teacher: false,
   });
 
   const [requestReview, setRequestReview] = useState(null);
@@ -506,6 +507,7 @@ export default function MembersPage() {
       department_id: "",
       category: "",
       department_ids: [],
+      is_sunday_school_teacher: false,
     });
   }
 
@@ -517,6 +519,7 @@ export default function MembersPage() {
       department_id: "",
       category: "",
       department_ids: [],
+      is_sunday_school_teacher: false,
     });
   }
 
@@ -547,6 +550,7 @@ export default function MembersPage() {
             : null,
         department_ids:
           promoteForm.role === "pastorate" ? promoteForm.department_ids : [],
+        is_sunday_school_teacher: promoteForm.is_sunday_school_teacher,
       });
 
       setMembers((previous) =>
@@ -819,7 +823,15 @@ export default function MembersPage() {
           setPromoteForm((current) => ({
             ...current,
             [field]: value,
-            ...(field === "role" ? { department_ids: [] } : {}),
+            ...(field === "role"
+              ? {
+                  department_ids: [],
+                  is_sunday_school_teacher:
+                    value === "managing_departments"
+                      ? false
+                      : current.is_sunday_school_teacher,
+                }
+              : {}),
           }))
         }
         onConfirm={handleConfirmPromote}
@@ -1056,6 +1068,25 @@ function PromoteAdminDrawer({
             value={form.role}
             onChange={(event) => onChange("role", event.target.value)}
           />
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3">
+            <input
+              type="checkbox"
+              checked={form.is_sunday_school_teacher === true}
+              onChange={(event) =>
+                onChange("is_sunday_school_teacher", event.target.checked)
+              }
+              className="mt-0.5 h-4 w-4 rounded accent-[#154d78]"
+            />
+            <span>
+              <span className="block text-sm font-medium text-gray-800">
+                Also assign as Sunday School Teacher
+              </span>
+              <span className="mt-0.5 block text-xs text-gray-500">
+                Keep the selected admin role and add Sunday School access.
+              </span>
+            </span>
+          </label>
 
           {isDepartmentRole ? (
             <Select

@@ -42,6 +42,13 @@ export function isPastorate(user) {
 }
 
 export function isSundaySchoolTeacher(user) {
+  return (
+    user?.role === ROLES.SUNDAY_SCHOOL_TEACHER ||
+    user?.isSundaySchoolTeacher === true
+  );
+}
+
+export function isSundaySchoolTeacherOnly(user) {
   return user?.role === ROLES.SUNDAY_SCHOOL_TEACHER;
 }
 
@@ -127,10 +134,11 @@ export function canPromoteDemoteMembers(user) {
  */
 export function getAllowedNavPaths(user) {
   if (isSuperAdmin(user)) return null;
-  if (isCategoryAdmin(user)) return ["dashboard", "members", "attendance", "birthdays", "reports", "approvals"];
-  if (isDepartmentAdmin(user)) return ["dashboard", "members", "departments", "birthdays", "reports"];
+  const sundaySchoolPath = isSundaySchoolTeacher(user) ? ["sunday-school"] : [];
+  if (isCategoryAdmin(user)) return ["dashboard", "members", "attendance", "birthdays", "reports", "approvals", ...sundaySchoolPath];
+  if (isDepartmentAdmin(user)) return ["dashboard", "members", "departments", "birthdays", "reports", ...sundaySchoolPath];
   if (isManagingDepartments(user)) return ["dashboard", "members", "attendance", "birthdays", "reports"];
-  if (isPastorate(user)) return ["dashboard", "members", "departments", "attendance", "birthdays", "reports", "approvals"];
+  if (isPastorate(user)) return ["dashboard", "members", "departments", "attendance", "birthdays", "reports", "approvals", ...sundaySchoolPath];
   if (isSundaySchoolTeacher(user)) return ["sunday-school"];
   return ["dashboard"];
 }
@@ -138,10 +146,10 @@ export function getAllowedNavPaths(user) {
 export function getRoleLabel(user) {
   if (!user) return "";
   if (isSuperAdmin(user)) return "Super Admin";
-  if (isCategoryAdmin(user)) return `${user.scope} Category Admin`;
-  if (isDepartmentAdmin(user)) return `${user.scope} Department Admin`;
+  if (isCategoryAdmin(user)) return `${user.scope} Category Admin${isSundaySchoolTeacher(user) ? " · Sunday School Teacher" : ""}`;
+  if (isDepartmentAdmin(user)) return `${user.scope} Department Admin${isSundaySchoolTeacher(user) ? " · Sunday School Teacher" : ""}`;
   if (isManagingDepartments(user)) return "Managing Departments";
-  if (isPastorate(user)) return "Pastorate Admin";
+  if (isPastorate(user)) return `Pastorate Admin${isSundaySchoolTeacher(user) ? " · Sunday School Teacher" : ""}`;
   if (isSundaySchoolTeacher(user)) return "Sunday School Teacher";
   return "Unknown Role";
 }

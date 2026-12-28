@@ -39,6 +39,7 @@ import {
   assignSundaySchoolTeacher,
   removeSundaySchoolTeacher,
   enrollMemberInSundaySchool,
+  transferMembersToSundaySchoolClass,
 } from "./api";
 
 import {
@@ -166,6 +167,12 @@ export default function SundaySchoolPage() {
   const [selectedMembers, setSelectedMembers] = useState({});
   const [memberSearchByClass, setMemberSearchByClass] = useState({});
   const [enrollmentClass, setEnrollmentClass] = useState(null);
+  const [transferSourceClass, setTransferSourceClass] = useState(null);
+  const [transferRoster, setTransferRoster] = useState([]);
+  const [transferTargetClassId, setTransferTargetClassId] = useState("");
+  const [transferMemberIds, setTransferMemberIds] = useState([]);
+  const [transferTeacher, setTransferTeacher] = useState(false);
+  const [transferLoading, setTransferLoading] = useState(false);
 
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [editingClass, setEditingClass] = useState(null);
@@ -261,7 +268,16 @@ export default function SundaySchoolPage() {
     (teacher) => String(teacherId(teacher)),
   );
   const availableManagedTeachers = teachers.filter(
-    (teacher) => !managedClassTeacherIds.includes(String(teacher.id)),
+    (teacher) =>
+      !managedClassTeacherIds.includes(String(teacher.id)) &&
+      !classes.some(
+        (classItem) =>
+          String(classItem.id) !== String(managedClass?.id) &&
+          (classItem.teachers || []).some(
+            (assignedTeacher) =>
+              String(teacherId(assignedTeacher)) === String(teacher.id),
+          ),
+      ),
   );
   const isManagedRosterExpanded =
     managedClass && expandedClassId === managedClass.id;
@@ -297,10 +313,23 @@ export default function SundaySchoolPage() {
   const availableSetupTeachers = teachers.filter(
     (teacher) =>
       teacher.isActive !== false &&
-      !(setupClass?.teachers || []).some(
-        (assignedTeacher) =>
-          String(teacherId(assignedTeacher)) === String(teacher.id),
+      !classes.some(
+        (classItem) =>
+          (classItem.teachers || []).some(
+            (assignedTeacher) =>
+              String(teacherId(assignedTeacher)) === String(teacher.id),
+          ),
       ),
+  );
+  const availableTransferTargets = classes.filter(
+    (classItem) =>
+      classItem.is_active !== false &&
+      String(classItem.id) !== String(transferSourceClass?.id) &&
+      Number(classItem.active_member_count ?? 0) === 0 &&
+      (classItem.teachers || []).length === 0,
+  );
+  const transferTargetClass = availableTransferTargets.find(
+    (classItem) => String(classItem.id) === String(transferTargetClassId),
   );
 
   const loadDashboard = useCallback(async () => {
@@ -339,7 +368,9 @@ export default function SundaySchoolPage() {
 
         if (loadedTeachers) setTeachers(
           loadedTeachers.filter(
-            (account) => account.role === "sunday_school_teacher",
+            (account) =>
+              account.role === "sunday_school_teacher" ||
+              account.isSundaySchoolTeacher === true,
           ),
         );
         if (loadedMembers) setMembers(loadedMembers);
@@ -360,9 +391,16 @@ export default function SundaySchoolPage() {
   }, [loadDashboard]);
 
   async function openAttendance(classItem) {
+    const hasCurrentSession = sessions.some(
+      (session) =>
+        String(session.class_id) === String(classItem.id) &&
+        session.date === attendanceDate,
+    );
     if (
       loadingClassId ||
       classItem.is_active === false ||
+      (!hasCurrentSession &&
+        Number(classItem.active_member_count ?? 0) === 0) ||
       !attendanceWindowOpen
     ) return;
 
@@ -784,6 +822,59 @@ export default function SundaySchoolPage() {
       setActionLoading("");
     }
   }
+
+  async function openTransferDialog(sourceClass) {
+    setTransferSourceClass(sourceClass);
+    setTransferMemberIds([]);
+    setTransferTeacher(false);
+    setTransferTargetClassId("");
+    setTransferRoster([]);
+    setTransferLoading(true);
+
+    try {
+      const roster = await getSundaySchoolClassRoster(sourceClass.id);
+      setTransferRoster(toList(roster));
+    } catch (error) {
+      setTransferSourceClass(null);
+      toast.apiError(error, "The source class roster could not be loaded.");
+    } finally {
+      setTransferLoading(false);
+    }
+  }
+
+  async function handleTransferMembers() {
+    if (!transferSourceClass || !transferTargetClassId) {
+      toast.warning("Choose an empty destination class.");
+      return;
+    }
+    if (transferMemberIds.length === 0) {
+      toast.warning("Select at least one member to transfer.");
+      return;
+    }
+
+    setTransferLoading(true);
+    try {
+      await transferMembersToSundaySchoolClass(
+        Number(transferTargetClassId),
+        {
+          sourceClassId: transferSourceClass.id,
+          memberIds: transferMemberIds.map(Number),
+          transferTeacher,
+        },
+      );
+      toast.success(
+        `${transferMemberIds.length} member(s) transferred from ${transferSourceClass.name}.`,
+      );
+      setTransferSourceClass(null);
+      setManagedClassId(null);
+      await loadDashboard();
+    } catch (error) {
+      toast.apiError(error, "The selected members could not be transferred.");
+    } finally {
+      setTransferLoading(false);
+    }
+  }
+
   async function loadClassRoster(classItem) {
     if (classRosters[classItem.id]) return;
     setRosterLoadingId(classItem.id);
@@ -1425,6 +1516,8 @@ export default function SundaySchoolPage() {
                       disabled={
                         Boolean(loadingClassId) ||
                         classItem.is_active === false ||
+                        (Number(classItem.active_member_count ?? 0) === 0 &&
+                          !existingSession) ||
                         !attendanceWindowOpen
                       }
                       className="pointer-events-auto relative mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#154d78] px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
@@ -1434,6 +1527,9 @@ export default function SundaySchoolPage() {
                         ? "Opening..."
                         : !attendanceWindowOpen
                           ? "Available Sunday from 6 AM"
+                        : Number(classItem.active_member_count ?? 0) === 0 &&
+                            !existingSession
+                          ? "Add members before attendance"
                         : existingSession
                           ? "Continue attendance"
                           : "Start attendance"}
@@ -1759,6 +1855,19 @@ export default function SundaySchoolPage() {
                 </button>
               )}
 
+              {managedClass.is_active !== false &&
+                Number(managedClass.active_member_count ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openTransferDialog(managedClass)}
+                    disabled={Boolean(actionLoading) || transferLoading}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Users className="h-4 w-4" />
+                    Transfer selected members
+                  </button>
+                )}
+
               <section className="overflow-hidden rounded-xl border border-gray-200">
                 <button
                   type="button"
@@ -1880,6 +1989,188 @@ export default function SundaySchoolPage() {
                 className="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 hover:bg-white disabled:opacity-50 cursor-pointer"
               >
                 Done
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {transferSourceClass && isAdmin && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !transferLoading) {
+              setTransferSourceClass(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="transfer-members-title"
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#154d78]">
+                  Class transfer
+                </p>
+                <h2
+                  id="transfer-members-title"
+                  className="mt-1 text-lg font-semibold text-gray-900"
+                >
+                  Move members from {transferSourceClass.name}
+                </h2>
+                <p className="mt-1 text-xs text-gray-500">
+                  Source class #{transferSourceClass.id}; attendance history will remain unchanged.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTransferSourceClass(null)}
+                disabled={transferLoading}
+                aria-label="Close class transfer"
+                className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </header>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <Select
+                label="Empty destination class"
+                required
+                value={transferTargetClassId}
+                onChange={(event) =>
+                  setTransferTargetClassId(event.target.value)
+                }
+                disabled={availableTransferTargets.length === 0 || transferLoading}
+                placeholder={
+                  availableTransferTargets.length
+                    ? "Choose a destination"
+                    : "No empty active classes available"
+                }
+                options={availableTransferTargets.map((classItem) => ({
+                  value: classItem.id,
+                  label: `Class #${classItem.id} — ${classItem.name}`,
+                }))}
+              />
+
+              {availableTransferTargets.length === 0 && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  The destination must be active, have no enrolled members, and have no assigned teacher.
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-gray-800">
+                  Select members
+                </p>
+                <span className="rounded-full bg-[#154d78]/10 px-3 py-1 text-xs font-semibold text-[#154d78]">
+                  {transferMemberIds.length} selected
+                </span>
+              </div>
+
+              {transferLoading && transferRoster.length === 0 ? (
+                <p className="rounded-lg bg-gray-50 px-3 py-5 text-center text-sm text-gray-500">
+                  Loading source roster...
+                </p>
+              ) : (
+                <div className="max-h-64 space-y-2 overflow-y-auto">
+                  {transferRoster.map((enrollment) => {
+                    const member = enrollment.member;
+                    const memberId = String(member.id);
+                    const checked = transferMemberIds.includes(memberId);
+                    return (
+                      <label
+                        key={enrollment.id}
+                        className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 ${
+                          checked
+                            ? "border-[#154d78]/40 bg-blue-50"
+                            : "border-gray-200 bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) =>
+                            setTransferMemberIds((current) =>
+                              event.target.checked
+                                ? [...current, memberId]
+                                : current.filter((id) => id !== memberId),
+                            )
+                          }
+                          className="h-4 w-4 rounded accent-[#154d78]"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-gray-900">
+                            {memberName(member)}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-gray-500">
+                            {member.category || "Category unavailable"}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {!transferLoading && transferRoster.length === 0 && (
+                    <p className="rounded-lg bg-gray-50 px-3 py-5 text-center text-sm text-gray-500">
+                      No active members are enrolled in this class.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(transferSourceClass.teachers || []).length > 0 && (
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3">
+                  <input
+                    type="checkbox"
+                    checked={transferTeacher}
+                    onChange={(event) =>
+                      setTransferTeacher(event.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 rounded accent-[#154d78]"
+                  />
+                  <span className="text-sm text-gray-700">
+                    Also move teacher:{" "}
+                    <span className="font-semibold">
+                      {transferSourceClass.teachers
+                        .map((teacher) => teacher.name)
+                        .join(", ")}
+                    </span>
+                  </span>
+                </label>
+              )}
+            </div>
+
+            <footer className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:justify-end">
+              {transferTargetClass && transferMemberIds.length > 0 && (
+                <p className="mr-auto self-center text-xs text-gray-600">
+                  Confirm: move {transferMemberIds.length} member(s) from class #
+                  {transferSourceClass.id} to class #{transferTargetClass.id}
+                  {transferTeacher ? ", including the teacher" : ""}. Historical
+                  attendance remains unchanged.
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setTransferSourceClass(null)}
+                disabled={transferLoading}
+                className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleTransferMembers}
+                disabled={
+                  transferLoading ||
+                  transferMemberIds.length === 0 ||
+                  !transferTargetClassId
+                }
+                className="rounded-lg bg-[#154d78] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103d60] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                {transferLoading ? "Transferring..." : "Transfer selected"}
               </button>
             </footer>
           </section>

@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { getCurrentUser, login as loginRequest, logout as logoutRequest } from "./api";
 import { clearGetCache, prefetch } from "../../lib/apiClient";
-import { isSuperAdmin, isSundaySchoolTeacher } from "../../lib/permissions";
+import {
+  isSuperAdmin,
+  isSundaySchoolTeacherOnly,
+} from "../../lib/permissions";
 
 const AuthContext = createContext(null);
 
@@ -21,7 +24,7 @@ export function AuthProvider({ children }) {
     const current = await getCurrentUser();
     setUser(current);
 
-    if (current && !isSundaySchoolTeacher(current)) {
+    if (current && !isSundaySchoolTeacherOnly(current)) {
       const paths = isSuperAdmin(current)
         ? [...PREFETCH_PATHS, "/activity-log/", "/users/"]
         : PREFETCH_PATHS;
@@ -57,7 +60,7 @@ export function AuthProvider({ children }) {
   const current = await loginRequest(email, password);
   setUser(current);
 
-  if (!isSundaySchoolTeacher(current)) {
+  if (!isSundaySchoolTeacherOnly(current)) {
     const paths = isSuperAdmin(current)
       ? [...PREFETCH_PATHS, "/activity-log/", "/users/"]
       : PREFETCH_PATHS;

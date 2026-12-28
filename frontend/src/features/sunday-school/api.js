@@ -77,12 +77,19 @@ export function enrollMemberInSundaySchool(classId, memberId) {
   );
 }
 
-export function transferMemberToSundaySchoolClass(classId, memberId) {
+export function transferMembersToSundaySchoolClass(
+  destinationClassId,
+  { sourceClassId, memberIds, transferTeacher = false },
+) {
   return apiRequest(
-    `${CLASSES_URL}${encodeURIComponent(classId)}/transfers/`,
+    `${CLASSES_URL}${encodeURIComponent(destinationClassId)}/transfers/`,
     {
       method: "POST",
-      body: JSON.stringify({ member_id: memberId }),
+      body: JSON.stringify({
+        source_class_id: sourceClassId,
+        member_ids: memberIds,
+        transfer_teacher: transferTeacher,
+      }),
     },
   );
 }

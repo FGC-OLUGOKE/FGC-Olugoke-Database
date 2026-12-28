@@ -24,6 +24,7 @@ const EMPTY_FORM = {
   email: "",
   roleLabel: "Category Admin",
   scope: "",
+  isSundaySchoolTeacher: false,
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -87,6 +88,7 @@ export default function CreateAdminAccountForm({
                       ? "Pastorate Admin"
                       : "Departmental Admin",
               scope: account.scope ?? "",
+              isSundaySchoolTeacher: account.isSundaySchoolTeacher === true,
             }
           : EMPTY_FORM,
       );
@@ -101,6 +103,9 @@ export default function CreateAdminAccountForm({
       ...(field === "roleLabel"
         ? {
             scope: value === "Pastorate Admin" ? [] : "",
+            ...(value === "Managing Departments"
+              ? { isSundaySchoolTeacher: false }
+              : {}),
           }
         : {}),
     }));
@@ -125,6 +130,7 @@ export default function CreateAdminAccountForm({
       email: formData.email,
       role: ROLE_VALUES[formData.roleLabel],
       scope: formData.scope,
+      isSundaySchoolTeacher: formData.isSundaySchoolTeacher,
     };
     setIsSubmitting(true);
     try {
@@ -138,6 +144,7 @@ export default function CreateAdminAccountForm({
   const isReadOnlyRole = formData.roleLabel === "Managing Departments";
   const isPastorateRole = formData.roleLabel === "Pastorate Admin";
   const isDepartmentRole = formData.roleLabel === "Departmental Admin";
+  const canAlsoTeach = !isReadOnlyRole;
   const availableDepartments = departments.filter(
     (department) => {
       const isCurrentPastorateDepartment =
@@ -228,6 +235,27 @@ export default function CreateAdminAccountForm({
               error={errors.scope}
             />
             </>
+          )}
+
+          {canAlsoTeach && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3">
+              <input
+                type="checkbox"
+                checked={formData.isSundaySchoolTeacher}
+                onChange={(event) =>
+                  update("isSundaySchoolTeacher", event.target.checked)
+                }
+                className="mt-0.5 h-4 w-4 rounded accent-[#154d78]"
+              />
+              <span>
+                <span className="block text-sm font-medium text-gray-800">
+                  Also assign as Sunday School Teacher
+                </span>
+                <span className="mt-0.5 block text-xs text-gray-500">
+                  Keep this account's primary admin role and add Sunday School access.
+                </span>
+              </span>
+            </label>
           )}
 
           {isReadOnlyRole && (

@@ -18,7 +18,7 @@ import MemberAttendanceCalendar from "./MemberAttendanceCalendar";
 
 function InfoCard({ title, children }) {
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+    <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
       <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
       <dl className="mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-2">{children}</dl>
     </section>
@@ -57,7 +57,7 @@ export default function MemberProfilePage({
       })
     : null;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <button
         type="button"
         onClick={() => navigate("/members")}
@@ -68,25 +68,25 @@ export default function MemberProfilePage({
       </button>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="relative flex flex-col gap-5 bg-gradient-to-r from-[#154d78]/[0.07] via-white to-white p-5 sm:flex-row sm:items-center sm:justify-start sm:p-7">
-          <div className="flex w-full min-w-0 items-center gap-4 pr-12 sm:pr-14">
+        <div className="relative flex flex-col gap-5 bg-gradient-to-r from-[#154d78]/[0.07] via-white to-white p-4 sm:flex-row sm:items-center sm:justify-start sm:p-7">
+          <div className="flex w-full min-w-0 items-start gap-3 pr-12 sm:items-center sm:gap-4 sm:pr-14">
             <Avatar
               firstName={member.firstName}
               lastName={member.lastName}
               photoUrl={member.photoUrl}
-              className="h-20 w-20 shrink-0 text-2xl ring-4 ring-white shadow-sm"
+              className="h-16 w-16 shrink-0 text-xl ring-4 ring-white shadow-sm sm:h-20 sm:w-20 sm:text-2xl"
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#154d78]">
                 Member profile
               </p>
-              <h1 className="mt-1 truncate text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl">
+              <h1 className="mt-1 break-words text-lg font-semibold leading-tight tracking-tight text-gray-900 sm:text-2xl">
                 {member.title} {member.firstName} {member.lastName}
               </h1>
-              <p className="mt-1 truncate text-sm text-gray-600">
+              <p className="mt-1 break-words text-sm text-gray-600">
                 {member.departments?.join(", ") || "Not assigned to a department"}
               </p>
-              <div className="mt-3">
+              <div className="mt-2 sm:mt-3">
                 <Badge tone={member.status === "Active" ? "active" : "inactive"}>
                   {member.status || "Status unavailable"}
                 </Badge>
@@ -98,7 +98,7 @@ export default function MemberProfilePage({
             onDemoteToMember ||
             onRemoveFromDepartment ||
             onDelete) && (
-            <div className="absolute right-5 top-5 sm:right-7 sm:top-7">
+            <div className="absolute right-4 top-4 sm:right-7 sm:top-7">
               <DropdownMenu
                 width={224}
                 trigger={

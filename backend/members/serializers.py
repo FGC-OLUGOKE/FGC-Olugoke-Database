@@ -135,6 +135,10 @@ class AdminAccountSerializer(serializers.ModelSerializer):
     departments = serializers.SerializerMethodField()
     pastorateId = serializers.PrimaryKeyRelatedField(source="pastorate", queryset=Pastorate.objects.all(), required=False, allow_null=True)
     pastorate = serializers.SerializerMethodField()
+    isSundaySchoolTeacher = serializers.BooleanField(
+        source="has_sunday_school_teacher",
+        required=False,
+    )
     category = serializers.ChoiceField(choices=AdminAccount.CATEGORY_CHOICES, write_only=True, required=False, allow_null=True)
     password = serializers.CharField(source="user.password", write_only=True, required=False, min_length=8)
     role = serializers.ChoiceField(choices=AdminAccount.ROLE_CHOICES, required=False, default=AdminAccount.DEPARTMENT_ADMIN)
@@ -150,11 +154,15 @@ class AdminAccountSerializer(serializers.ModelSerializer):
     isActive = serializers.BooleanField(source="user.is_active", required=False)
     class Meta:
         model = AdminAccount
-        fields = ("id", "name", "email", "role", "scope", "scopeLabel", "departmentId", "departmentIds", "departments", "pastorateId", "pastorate", "category", "password", "mustSetPassword", "photoUrl", "createdAt", "lastLogin", "isActive")
+        fields = ("id", "name", "email", "role", "scope", "scopeLabel", "departmentId", "departmentIds", "departments", "pastorateId", "pastorate", "isSundaySchoolTeacher", "category", "password", "mustSetPassword", "photoUrl", "createdAt", "lastLogin", "isActive")
         read_only_fields = ()
 
     def to_internal_value(self, data):
         data = data.copy()
+        if "roles" in data:
+            raise serializers.ValidationError(
+                {"roles": "An account may have only one primary administrative role."}
+            )
         scope = data.get("scope")
         role = data.get("role", self.instance.role if self.instance else AdminAccount.DEPARTMENT_ADMIN)
         if scope:
@@ -212,6 +220,21 @@ class AdminAccountSerializer(serializers.ModelSerializer):
         return email
     def validate(self, attrs):
         role = attrs.get("role", self.instance.role if self.instance else AdminAccount.DEPARTMENT_ADMIN)
+        has_sunday_school_teacher = attrs.get(
+            "has_sunday_school_teacher",
+            self.instance.has_sunday_school_teacher if self.instance else False,
+        )
+        if role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            has_sunday_school_teacher = True
+            attrs["has_sunday_school_teacher"] = True
+        elif has_sunday_school_teacher and role not in (
+            AdminAccount.CATEGORY_ADMIN,
+            AdminAccount.DEPARTMENT_ADMIN,
+            AdminAccount.PASTORATE,
+        ):
+            raise serializers.ValidationError({
+                "isSundaySchoolTeacher": "Only Category, Departmental, or Pastorate Admins may also be Sunday School Teachers."
+            })
         department = attrs.get("department", self.instance.department if self.instance else None)
         category = attrs.get("category", self.instance.category if self.instance else None)
         pastorate = attrs.get("pastorate", self.instance.pastorate if self.instance else None)
@@ -312,6 +335,10 @@ class AdminAccountSerializer(serializers.ModelSerializer):
         return account
     @transaction.atomic
     def update(self, instance, validated_data):
+        had_teacher_access = (
+            instance.role == AdminAccount.SUNDAY_SCHOOL_TEACHER
+            or instance.has_sunday_school_teacher
+        )
         user_data = validated_data.pop("user", {}); name = self.initial_data.get("name")
         if name is not None:
             parts = name.strip().split(maxsplit=1); instance.user.first_name = parts[0] if parts else ""; instance.user.last_name = parts[1] if len(parts) > 1 else ""
@@ -322,6 +349,12 @@ class AdminAccountSerializer(serializers.ModelSerializer):
         account = super().update(instance, validated_data)
         if account.role != AdminAccount.PASTORATE:
             account.departments.clear()
+        if (
+            had_teacher_access
+            and account.role != AdminAccount.SUNDAY_SCHOOL_TEACHER
+            and not account.has_sunday_school_teacher
+        ):
+            account.sunday_school_assignments.all().delete()
         return account
 
 
@@ -801,6 +834,15 @@ class SundaySchoolSessionSerializer(serializers.ModelSerializer):
         if new_class and not new_class.is_active and not instance:
             raise serializers.ValidationError({
                 "class_id": "You cannot create attendance for an archived class."
+            })
+
+        if (
+            new_class
+            and not instance
+            and not new_class.enrollments.filter(is_active=True).exists()
+        ):
+            raise serializers.ValidationError({
+                "class_id": "You cannot create attendance for a class with no enrolled members."
             })
 
         if new_class and session_date:

@@ -84,9 +84,16 @@ def reopen_expiry(duration_hours, now=None):
 
 def ensure_sunday_school_session(sunday_class, created_by, now=None):
     local_now = lagos_now(now)
+    session = SundaySchoolSession.objects.filter(
+        sunday_school_class=sunday_class,
+        date=local_now.date(),
+    ).first()
+    if session:
+        return session, False
 
     if (
         not sunday_class.is_active
+        or not sunday_class.enrollments.filter(is_active=True).exists()
         or not is_sunday_school_window_open(local_now)
     ):
         return None, False
@@ -137,7 +144,10 @@ def create_scheduled_attendance_sessions(created_by, now=None):
             result["attendance_sessions_created"] += 1
 
     if local_now.weekday() == 6:
-        for sunday_class in SundaySchoolClass.objects.filter(is_active=True):
+        for sunday_class in SundaySchoolClass.objects.filter(
+            is_active=True,
+            enrollments__is_active=True,
+        ).distinct():
             _, created = SundaySchoolSession.objects.get_or_create(
                 sunday_school_class=sunday_class,
                 date=local_now.date(),

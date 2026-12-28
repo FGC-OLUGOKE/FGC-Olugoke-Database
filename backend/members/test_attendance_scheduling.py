@@ -40,6 +40,17 @@ class AttendanceSchedulingTests(TestCase):
             name="Archived",
             is_active=False,
         )
+        member = Member.objects.create(
+            first_name="Active",
+            last_name="Student",
+            gender="Female",
+            date_of_birth=date(2010, 1, 1),
+            category="Children",
+        )
+        SundaySchoolEnrollment.objects.create(
+            member=member,
+            sunday_school_class=self.active_class,
+        )
 
     def test_sunday_schedule_creates_both_service_stages_and_active_classes_once(self):
         sunday_morning = datetime(
@@ -136,6 +147,30 @@ class AttendanceSchedulingTests(TestCase):
 
         self.assertIsNone(session)
         self.assertFalse(created)
+
+    def test_empty_active_class_does_not_receive_a_scheduled_or_on_demand_session(self):
+        empty_class = SundaySchoolClass.objects.create(name="Empty")
+        sunday_morning = datetime(
+            2026, 1, 4, 8, 0, tzinfo=datetime_timezone.utc
+        )
+        with patch(
+            "members.attendance_scheduling.timezone.now",
+            return_value=sunday_morning,
+        ):
+            scheduled = create_scheduled_attendance_sessions(self.user)
+            session, created = ensure_sunday_school_session(
+                empty_class,
+                self.user,
+            )
+
+        self.assertEqual(scheduled["sunday_school_sessions_created"], 1)
+        self.assertIsNone(session)
+        self.assertFalse(created)
+        self.assertFalse(
+            SundaySchoolSession.objects.filter(
+                sunday_school_class=empty_class,
+            ).exists()
+        )
 
 
 class AttendanceScheduleApiTests(APITestCase):

@@ -135,6 +135,15 @@ def account_for(user):
     try: return user.admin_account
     except AdminAccount.DoesNotExist: return None
 
+def is_sunday_school_teacher(account):
+    return bool(
+        account
+        and (
+            account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER
+            or account.has_sunday_school_teacher
+        )
+    )
+
 def is_super_admin(user):
     account = account_for(user)
     return bool(account and account.role == AdminAccount.SUPER_ADMIN)
@@ -350,7 +359,10 @@ class MemberViewSet(viewsets.ModelViewSet):
             )
 
         account = account_for(request.user)
-        sunday_school_available = account.role == AdminAccount.SUPER_ADMIN
+        sunday_school_available = (
+            account.role == AdminAccount.SUPER_ADMIN
+            or is_sunday_school_teacher(account)
+        )
         sunday_school_records = []
         if sunday_school_available:
             enrollments = list(
@@ -657,16 +669,41 @@ class AdminAccountViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
     @action(detail=False, methods=("post",))
     def promote_member(self, request):
+        if "roles" in request.data:
+            return Response(
+                {"roles": "An account may have only one primary administrative role."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         member_id = request.data.get("member_id")
         role = request.data.get("role")
         department_id = request.data.get("department_id")
         category = request.data.get("category")
         pastorate_id = request.data.get("pastorate_id")
         department_ids = request.data.get("department_ids") or []
+        is_sunday_school_teacher = request.data.get(
+            "is_sunday_school_teacher",
+            request.data.get("isSundaySchoolTeacher", False),
+        )
         temporary_password = secrets.token_urlsafe(18)
         
         if not member_id or not role:
             return Response({"detail": "member_id and role are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(is_sunday_school_teacher, bool):
+            return Response(
+                {"detail": "is_sunday_school_teacher must be a boolean."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+            is_sunday_school_teacher = True
+        elif is_sunday_school_teacher and role not in (
+            AdminAccount.CATEGORY_ADMIN,
+            AdminAccount.DEPARTMENT_ADMIN,
+            AdminAccount.PASTORATE,
+        ):
+            return Response(
+                {"detail": "Only Category, Departmental, or Pastorate Admins may also be Sunday School Teachers."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         try:
             member = Member.objects.get(pk=member_id)
@@ -718,7 +755,10 @@ class AdminAccountViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return Response({"detail": f"Failed to create user: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
         
-        admin_data = {"role": role}
+        admin_data = {
+            "role": role,
+            "has_sunday_school_teacher": is_sunday_school_teacher,
+        }
         if role == AdminAccount.DEPARTMENT_ADMIN and department_id:
             try:
                 admin_data["department"] = Department.objects.get(pk=department_id)
@@ -2122,7 +2162,7 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
         if account.role == AdminAccount.SUPER_ADMIN:
             return queryset
 
-        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+        if is_sunday_school_teacher(account):
             return queryset.filter(
                 teacher_assignments__teacher=account,
             ).distinct()
@@ -2151,8 +2191,17 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=True, methods=("post",), url_path="teachers")
+    @transaction.atomic
     def assign_teacher(self, request, pk=None):
         sunday_class = self.get_object()
+        sunday_class = SundaySchoolClass.objects.select_for_update().get(
+            pk=sunday_class.pk,
+        )
+        if not sunday_class.is_active:
+            return Response(
+                {"detail": "Cannot assign teachers to an archived class."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         teacher_id = request.data.get("teacher_id")
 
         if not teacher_id:
@@ -2161,15 +2210,35 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        teacher = AdminAccount.objects.filter(
+        teacher = AdminAccount.objects.select_for_update().filter(
             user_id=teacher_id,
-            role=AdminAccount.SUNDAY_SCHOOL_TEACHER,
+            user__is_active=True,
+        ).filter(
+            Q(role=AdminAccount.SUNDAY_SCHOOL_TEACHER)
+            | Q(has_sunday_school_teacher=True)
         ).first()
 
         if not teacher:
             return Response(
                 {"detail": "Sunday School Teacher account not found."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        existing_class_teacher = SundaySchoolClassTeacher.objects.filter(
+            sunday_school_class=sunday_class,
+        ).first()
+        if existing_class_teacher and existing_class_teacher.teacher_id != teacher.id:
+            return Response(
+                {"detail": "This class already has an assigned teacher."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if SundaySchoolClassTeacher.objects.filter(
+            teacher=teacher,
+        ).exclude(sunday_school_class=sunday_class).exists():
+            return Response(
+                {"detail": "This teacher is already assigned to another class."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         assignment, created = SundaySchoolClassTeacher.objects.get_or_create(
@@ -2183,8 +2252,10 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=True, methods=("post",), url_path="teachers/remove")
+    @transaction.atomic
     def remove_teacher(self, request, pk=None):
         sunday_class = self.get_object()
+        SundaySchoolClass.objects.select_for_update().get(pk=sunday_class.pk)
         teacher_id = request.data.get("teacher_id")
 
         if not teacher_id:
@@ -2207,8 +2278,12 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
         return Response({"detail": "Teacher removed from class."})
 
     @action(detail=True, methods=("post",), url_path="enrollments")
+    @transaction.atomic
     def enroll_member(self, request, pk=None):
         sunday_class = self.get_object()
+        sunday_class = SundaySchoolClass.objects.select_for_update().get(
+            pk=sunday_class.pk,
+        )
 
         if not sunday_class.is_active:
             return Response(
@@ -2269,59 +2344,166 @@ class SundaySchoolClassViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=("post",), url_path="transfers")
     def transfer_member(self, request, pk=None):
-        sunday_class = self.get_object()
-
-        if not sunday_class.is_active:
-            return Response(
-                {"detail": "Cannot transfer members into an archived class."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        member_id = request.data.get("member_id")
-
-        if not member_id:
-            return Response(
-                {"detail": "member_id is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         with transaction.atomic():
-            member = Member.objects.filter(pk=member_id).first()
-
-            if not member:
+            destination = SundaySchoolClass.objects.select_for_update().filter(
+                pk=pk,
+            ).first()
+            if not destination:
                 return Response(
-                    {"detail": "Member not found."},
+                    {"detail": "Destination class not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
+            if not destination.is_active:
+                return Response(
+                    {"detail": "Cannot transfer members into an archived class."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-            existing = SundaySchoolEnrollment.objects.select_for_update().filter(
-                member=member,
-                is_active=True,
+            member_ids = request.data.get("member_ids")
+            source_class_id = request.data.get("source_class_id")
+            legacy_member_id = request.data.get("member_id")
+            if member_ids is None and legacy_member_id:
+                member_ids = [legacy_member_id]
+            if not isinstance(member_ids, list) or not member_ids:
+                return Response(
+                    {"detail": "Select at least one enrolled member to transfer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                if any(isinstance(member_id, bool) for member_id in member_ids):
+                    raise ValueError
+                member_ids = [int(member_id) for member_id in member_ids]
+                if any(member_id <= 0 for member_id in member_ids):
+                    raise ValueError
+            except (TypeError, ValueError):
+                return Response(
+                    {"detail": "member_ids must contain valid member IDs."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(set(member_ids)) != len(member_ids):
+                return Response(
+                    {"detail": "A member can only be selected once."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if source_class_id:
+                try:
+                    if isinstance(source_class_id, bool):
+                        raise ValueError
+                    source_class_id = int(source_class_id)
+                    if source_class_id <= 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return Response(
+                        {"detail": "source_class_id must be a valid class ID."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            if not source_class_id and legacy_member_id:
+                source_class_id = (
+                    SundaySchoolEnrollment.objects.filter(
+                        member_id=legacy_member_id,
+                        is_active=True,
+                    )
+                    .values_list("sunday_school_class_id", flat=True)
+                    .first()
+                )
+            if not source_class_id:
+                return Response(
+                    {"detail": "source_class_id is required."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            source = SundaySchoolClass.objects.select_for_update().filter(
+                pk=source_class_id,
             ).first()
-
-            if not existing:
+            if not source:
                 return Response(
-                    {"detail": "Member has no active class enrollment. Enroll them instead."},
+                    {"detail": "Source class not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not source.is_active:
+                return Response(
+                    {"detail": "Cannot transfer members from an archived class."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if source.pk == destination.pk:
+                return Response(
+                    {"detail": "Choose a different destination class."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if existing.sunday_school_class_id == sunday_class.id:
+            has_destination_members = SundaySchoolEnrollment.objects.filter(
+                sunday_school_class=destination,
+                is_active=True,
+            ).exists()
+            has_destination_teacher = SundaySchoolClassTeacher.objects.filter(
+                sunday_school_class=destination,
+            ).exists()
+            if has_destination_members or has_destination_teacher:
                 return Response(
-                    {"detail": "Member is already in this class."},
+                    {"detail": "The destination class must be empty and have no assigned teacher."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            existing.is_active = False
-            existing.ended_at = timezone.now()
-            existing.save(update_fields=("is_active", "ended_at"))
+            enrollments = list(
+                SundaySchoolEnrollment.objects.select_for_update().filter(
+                    sunday_school_class=source,
+                    member_id__in=member_ids,
+                    is_active=True,
+                )
+            )
+            if len(enrollments) != len(member_ids):
+                return Response(
+                    {"detail": "Every selected member must still be enrolled in the source class."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-            enrollment = SundaySchoolEnrollment.objects.create(
-                member=member,
-                sunday_school_class=sunday_class,
+            transfer_teacher = request.data.get("transfer_teacher", False)
+            if not isinstance(transfer_teacher, bool):
+                return Response(
+                    {"detail": "transfer_teacher must be a boolean."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            teacher_assignment = None
+            if transfer_teacher:
+                teacher_assignment = (
+                    SundaySchoolClassTeacher.objects.select_for_update()
+                    .select_related("teacher")
+                    .filter(sunday_school_class=source)
+                    .first()
+                )
+                if not teacher_assignment:
+                    return Response(
+                        {"detail": "The source class has no teacher to transfer."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            now = timezone.now()
+            SundaySchoolEnrollment.objects.filter(
+                pk__in=[enrollment.pk for enrollment in enrollments],
+            ).update(is_active=False, ended_at=now)
+            SundaySchoolEnrollment.objects.bulk_create(
+                [
+                    SundaySchoolEnrollment(
+                        member_id=enrollment.member_id,
+                        sunday_school_class=destination,
+                    )
+                    for enrollment in enrollments
+                ]
             )
 
+            if teacher_assignment:
+                teacher_assignment.delete()
+                SundaySchoolClassTeacher.objects.create(
+                    sunday_school_class=destination,
+                    teacher=teacher_assignment.teacher,
+                )
+
         return Response(
-            SundaySchoolEnrollmentSerializer(enrollment).data,
+            {
+                "detail": "Selected members transferred successfully.",
+                "transferred_member_ids": [enrollment.member_id for enrollment in enrollments],
+                "teacher_transferred": bool(teacher_assignment),
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -2350,7 +2532,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
         if account.role == AdminAccount.SUPER_ADMIN:
             return queryset
 
-        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+        if is_sunday_school_teacher(account):
             return queryset.filter(
                 sunday_school_class__teacher_assignments__teacher=account,
             ).distinct()
@@ -2361,7 +2543,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
         account = account_for(self.request.user)
 
         # Super Admin is not restricted by the Monday deadline.
-        if account.role != AdminAccount.SUNDAY_SCHOOL_TEACHER:
+        if not is_sunday_school_teacher(account):
             return
 
         local_now = lagos_now()
@@ -2408,10 +2590,8 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         account = account_for(self.request.user)
 
-        if account.role not in (
-            AdminAccount.SUPER_ADMIN,
-            AdminAccount.SUNDAY_SCHOOL_TEACHER,
-        ):
+        is_teacher = is_sunday_school_teacher(account)
+        if account.role != AdminAccount.SUPER_ADMIN and not is_teacher:
             raise PermissionDenied(
                 "You do not have access to Sunday School."
             )
@@ -2421,7 +2601,7 @@ class SundaySchoolSessionViewSet(viewsets.ModelViewSet):
             serializer.validated_data["date"]
         )
 
-        if account.role == AdminAccount.SUNDAY_SCHOOL_TEACHER:
+        if is_teacher:
             assigned = SundaySchoolClassTeacher.objects.filter(
                 sunday_school_class=sunday_class,
                 teacher=account,

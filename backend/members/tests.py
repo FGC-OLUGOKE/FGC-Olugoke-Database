@@ -85,6 +85,52 @@ class AccessControlTests(APITestCase):
         self.assertEqual(response.data["role"], "department_admin")
         self.assertEqual(response.data["scope"], "Media")
 
+    def test_primary_admin_role_can_include_sunday_school_teacher_capability(self):
+        self.authenticate(self.super_token)
+        response = self.client.post(
+            "/api/users/",
+            {
+                "name": "Media Teacher",
+                "email": "media-teacher@example.com",
+                "password": "another-secure-password",
+                "departmentId": self.media.id,
+                "isSundaySchoolTeacher": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["role"], AdminAccount.DEPARTMENT_ADMIN)
+        self.assertTrue(response.data["isSundaySchoolTeacher"])
+
+    def test_account_rejects_multiple_primary_roles(self):
+        self.authenticate(self.super_token)
+        response = self.client.post(
+            "/api/users/",
+            {
+                "name": "Invalid Roles",
+                "email": "invalid-roles@example.com",
+                "password": "another-secure-password",
+                "departmentId": self.media.id,
+                "roles": ["department_admin", "category_admin"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("roles", response.data)
+
+    def test_member_promotion_rejects_multiple_primary_roles(self):
+        self.authenticate(self.super_token)
+        response = self.client.post(
+            "/api/users/promote_member/",
+            {"member_id": self.choir_member.id, "role": "department_admin", "roles": ["department_admin", "category_admin"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("roles", response.data)
+
     def test_super_admin_can_create_managing_departments_and_pastorate_accounts(self):
         self.authenticate(self.super_token)
 

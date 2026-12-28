@@ -3,6 +3,17 @@
 from django.db import migrations
 
 
+def remove_constraint_if_supported(apps, schema_editor):
+    if schema_editor.connection.vendor == "sqlite":
+        return
+
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE members_attendancerecord "
+            "DROP CONSTRAINT IF EXISTS one_attendance_record_per_category_and_date"
+        )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -12,9 +23,9 @@ class Migration(migrations.Migration):
     operations = [
         migrations.SeparateDatabaseAndState(
             database_operations=[
-                migrations.RunSQL(
-                    "ALTER TABLE members_attendancerecord DROP CONSTRAINT IF EXISTS one_attendance_record_per_category_and_date",
-                    migrations.RunSQL.noop,
+                migrations.RunPython(
+                    remove_constraint_if_supported,
+                    migrations.RunPython.noop,
                 ),
             ],
             state_operations=[

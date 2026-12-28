@@ -57,6 +57,7 @@ class AdminAccount(models.Model):
     )
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="admin_account")
     role = models.CharField(max_length=32, choices=ROLE_CHOICES)
+    has_sunday_school_teacher = models.BooleanField(default=False)
     category = models.CharField(max_length=32, choices=CATEGORY_CHOICES, null=True, blank=True)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True, blank=True, related_name="admins")
     departments = models.ManyToManyField(Department, blank=True, related_name="pastorate_admins")
@@ -69,9 +70,25 @@ class AdminAccount(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("role",), condition=Q(role="super_admin"), name="single_super_admin"),
             models.UniqueConstraint(fields=("department",), condition=Q(role="department_admin"), name="one_department_admin_per_department"),
+            models.CheckConstraint(
+                condition=(
+                    Q(has_sunday_school_teacher=False)
+                    | Q(role__in=("category_admin", "department_admin", "pastorate", "sunday_school_teacher"))
+                ),
+                name="valid_sunday_school_teacher_role",
+            ),
         ]
 
     def clean(self):
+        if self.has_sunday_school_teacher and self.role not in (
+            self.CATEGORY_ADMIN,
+            self.DEPARTMENT_ADMIN,
+            self.PASTORATE,
+            self.SUNDAY_SCHOOL_TEACHER,
+        ):
+            raise ValidationError(
+                "Only Category, Departmental, or Pastorate Admins may also be Sunday School Teachers."
+            )
         if self.role == self.SUPER_ADMIN and (self.department_id or self.category):
             raise ValidationError("A Super Admin cannot have a scope.")
         if self.role == self.CATEGORY_ADMIN and not self.category:
@@ -494,11 +511,22 @@ class SundaySchoolClassTeacher(models.Model):
                 fields=("sunday_school_class", "teacher"),
                 name="unique_sunday_school_class_teacher",
             ),
+            models.UniqueConstraint(
+                fields=("sunday_school_class",),
+                name="one_teacher_per_sunday_school_class",
+            ),
+            models.UniqueConstraint(
+                fields=("teacher",),
+                name="one_class_per_sunday_school_teacher",
+            ),
         ]
         ordering = ("sunday_school_class__name",)
 
     def clean(self):
-        if self.teacher_id and self.teacher.role != AdminAccount.SUNDAY_SCHOOL_TEACHER:
+        if self.teacher_id and not (
+            self.teacher.role == AdminAccount.SUNDAY_SCHOOL_TEACHER
+            or self.teacher.has_sunday_school_teacher
+        ):
             raise ValidationError(
                 "Only Sunday School Teacher accounts can be assigned to a class."
             )
